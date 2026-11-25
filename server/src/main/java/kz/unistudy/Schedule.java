@@ -20,12 +20,12 @@ class Schedule {
 
   static final String SELECT =
       "SELECT"
-          + " l.id,l.subject_id,l.teacher_id,l.group_id,l.date,l.start_time,l.end_time,l.room,l.kind,l.week,l.source,sub.name"
+          + " l.id,l.subject_id,l.teacher_id,l.group_id,l.date,l.start_time,l.end_time,l.room,l.kind,l.week,l.source,l.shared_key,sub.name"
           + " AS subject_name,t.full_name AS teacher_name,g.name AS group_name FROM schedule l JOIN"
           + " subjects sub ON sub.id=l.subject_id JOIN users t ON t.id=l.teacher_id JOIN groups g"
           + " ON g.id=l.group_id";
   static final String KEYS =
-      "subject_id teacher_id group_id date start_time end_time room kind week";
+      "subject_id teacher_id group_id group_ids date start_time end_time room kind week";
 
   @GetMapping("/schedule")
   Object schedule(@RequestParam String from_date, @RequestParam String to_date) {
@@ -35,11 +35,30 @@ class Schedule {
     if (start.compareTo(end) > 0) throw ApiError.invalid();
     var query = SELECT + " WHERE l.date BETWEEN ? AND ?";
     var order = " ORDER BY l.date,l.start_time,l.id";
-    if (role(u, "teacher"))
-      return s.rows(query + " AND l.teacher_id=?" + order, start, end, u.get("id"));
-    if (role(u, "student"))
-      return s.rows(query + " AND l.group_id=?" + order, start, end, u.get("group_id"));
-    return s.rows(query + order, start, end);
+    List<Map<String,Object>> rows;
+    if (role(u, "teacher")) rows=s.rows(query+" AND l.teacher_id=?"+order,start,end,u.get("id"));
+    else if(role(u,"student")) rows=s.rows(query+" AND l.group_id=?"+order,start,end,u.get("group_id"));
+    else rows=s.rows(query+order,start,end);
+    return aggregate(rows);
+  }
+
+  List<Map<String,Object>> aggregate(List<Map<String,Object>> rows) {
+    var out=new LinkedHashMap<String,Map<String,Object>>();
+    for(var row:rows){
+      String key=row.get("shared_key")==null?"row:"+row.get("id"):"event:"+row.get("shared_key");
+      var existing=out.get(key);
+      if(existing==null){
+        existing=new LinkedHashMap<>(row);
+        existing.put("group_ids",new ArrayList<>(List.of(row.get("group_id"))));
+        existing.put("group_names",new ArrayList<>(List.of(row.get("group_name"))));
+        out.put(key,existing);
+      }else{
+        @SuppressWarnings("unchecked") var ids=(List<Object>)existing.get("group_ids");ids.add(row.get("group_id"));
+        @SuppressWarnings("unchecked") var names=(List<Object>)existing.get("group_names");names.add(row.get("group_name"));
+        existing.put("group_name",String.join(" · ",names.stream().map(String::valueOf).toList()));
+      }
+    }
+    return new ArrayList<>(out.values());
   }
 
   Map<String, Object> values(Map<String, Object> b) {
@@ -81,58 +100,66 @@ class Schedule {
         "manual");
   }
 
-  void conflict(Map<String, Object> v, int except) {
-    if (s.find(
-            "SELECT id FROM schedule WHERE id<>? AND date=? AND start_time<? AND end_time>? AND"
-                + " (teacher_id=? OR group_id=? OR room_key=?) LIMIT 1",
-            except,
-            v.get("date"),
-            v.get("end_time"),
-            v.get("start_time"),
-            v.get("teacher_id"),
-            v.get("group_id"),
-            v.get("room_key"))
-        != null)
-      throw new ApiError(409, v.get("date") + ": оқытушы, топ немесе аудитория бос емес.");
+  List<Integer> groups(Map<String,Object> b, Map<String,Object> old) {
+    List<Integer> groups;
+    if(b.containsKey("group_ids"))groups=ids(b.get("group_ids"));
+    else if(old!=null && old.get("shared_key")!=null)
+      groups=s.db.queryForList("SELECT group_id FROM schedule WHERE shared_key=? ORDER BY id",Integer.class,old.get("shared_key"));
+    else groups=List.of(id(b.get("group_id")));
+    if(groups.isEmpty()||groups.size()>1&&!"lecture".equals(b.get("kind")))throw ApiError.invalid();
+    return groups;
+  }
+
+  void conflict(Map<String,Object> v,List<Integer> except) {
+    var clashes=s.rows("SELECT id FROM schedule WHERE date=? AND start_time<? AND end_time>? AND (teacher_id=? OR group_id=? OR room_key=?)",
+      v.get("date"),v.get("end_time"),v.get("start_time"),v.get("teacher_id"),v.get("group_id"),v.get("room_key"));
+    if(clashes.stream().anyMatch(r->!except.contains(id(r.get("id")))))
+      throw new ApiError(409,v.get("date")+": оқытушы, топ немесе аудитория бос емес.");
   }
 
   @PostMapping("/schedule")
-  Object create(@RequestBody Map<String, Object> b) {
-    s.admin();
-    keys(b, KEYS + " repeat_weeks");
-    var v = values(b);
-    int count = num(b.getOrDefault("repeat_weeks", 1), 1, 15), week = (int) v.get("week");
-    if (week + count - 1 > 15) throw ApiError.invalid();
-    var start = LocalDate.parse((String) v.get("date"));
-    var out = new ArrayList<Map<String, Object>>();
-    for (int i = 0; i < count; i++) {
-      var day = start.plusWeeks(i);
-      if (day.getYear() > 9999) throw ApiError.invalid();
-      v.put("date", day.toString());
-      v.put("week", week + i);
-      conflict(v, -1);
-      int id = s.insert("schedule", v);
-      out.add(s.find(SELECT + " WHERE l.id=?", id));
+  Object create(@RequestBody Map<String,Object> b) {
+    s.admin();keys(b,KEYS+" repeat_weeks");
+    var groups=groups(b,null);
+    int count=num(b.getOrDefault("repeat_weeks",1),1,15),week=num(b.get("week"),1,15);
+    if(week+count-1>15)throw ApiError.invalid();
+    var start=LocalDate.parse(date(b.get("date")));
+    var output=new ArrayList<Map<String,Object>>();
+    for(int i=0;i<count;i++){
+      var members=new ArrayList<Map<String,Object>>();
+      String shared=groups.size()>1?UUID.randomUUID().toString():null;
+      for(int group:groups){
+        var body=new LinkedHashMap<>(b);body.put("group_id",group);body.put("date",start.plusWeeks(i).toString());body.put("week",week+i);
+        var v=values(body);v.put("shared_key",shared);conflict(v,List.of());members.add(v);
+      }
+      for(var v:members){int inserted=s.insert("schedule",v);output.add(s.find(SELECT+" WHERE l.id=?",inserted));}
     }
-    return out;
+    return aggregate(output);
   }
 
   @PatchMapping("/schedule/{id}")
-  Object edit(@PathVariable int id, @RequestBody Map<String, Object> b) {
-    s.admin();
-    s.get("schedule", id);
-    keys(b, KEYS);
-    var v = values(b);
-    conflict(v, id);
-    s.update("schedule", id, v);
-    return s.find(SELECT + " WHERE l.id=?", id);
+  Object edit(@PathVariable int id,@RequestBody Map<String,Object> b) {
+    s.admin();keys(b,KEYS);var old=s.get("schedule",id);
+    var oldRows=old.get("shared_key")==null?List.of(old):s.rows("SELECT * FROM schedule WHERE shared_key=? ORDER BY id",old.get("shared_key"));
+    var except=oldRows.stream().map(r->id(r.get("id"))).toList();
+    var groups=groups(b,old);String shared=groups.size()>1?(old.get("shared_key")==null?UUID.randomUUID().toString():(String)old.get("shared_key")):null;
+    var replacements=new ArrayList<Map<String,Object>>();
+    for(int group:groups){var body=new LinkedHashMap<>(b);body.put("group_id",group);var v=values(body);v.put("shared_key",shared);conflict(v,except);replacements.add(v);}
+    var result=new ArrayList<Map<String,Object>>();
+    for(var v:replacements){
+      var existing=oldRows.stream().filter(r->Objects.equals(r.get("group_id"),v.get("group_id"))).findFirst();
+      int rowId;if(existing.isPresent()){rowId=id(existing.get().get("id"));s.update("schedule",rowId,v);}else rowId=s.insert("schedule",v);
+      result.add(s.find(SELECT+" WHERE l.id=?",rowId));
+    }
+    for(var row:oldRows)if(!groups.contains(id(row.get("group_id"))))s.db.update("DELETE FROM schedule WHERE id=?",row.get("id"));
+    return aggregate(result).get(0);
   }
 
   @DeleteMapping("/schedule/{id}")
   Object remove(@PathVariable int id) {
-    s.admin();
-    s.get("schedule", id);
-    s.db.update("DELETE FROM schedule WHERE id=?", id);
+    s.admin();var old=s.get("schedule",id);
+    if(old.get("shared_key")==null)s.db.update("DELETE FROM schedule WHERE id=?",id);
+    else s.db.update("DELETE FROM schedule WHERE shared_key=?",old.get("shared_key"));
     return OK;
   }
 }

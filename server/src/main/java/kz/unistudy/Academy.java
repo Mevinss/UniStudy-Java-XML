@@ -116,7 +116,7 @@ class Academy {
     var fullName = str(b, "full_name", 1, 200, true);
     var password = pwd(b, "password", true);
     if (s.find("SELECT id FROM users WHERE username=?", username) != null)
-      throw new ApiError(409, "Бұл логин бұрыннан тіркелген.");
+      throw new ApiError(409, "Р‘Т±Р» Р»РѕРіРёРЅ Р±Т±СЂС‹РЅРЅР°РЅ С‚С–СЂРєРµР»РіРµРЅ.");
     int uid = s.insert("users", fields(
         "full_name", fullName, "username", username,
         "password_hash", Auth.hashPassword(password), "role", "student",
@@ -218,6 +218,23 @@ class Academy {
 
   Map<String, Object> materialJson(Map<String, Object> m) {
     var out = only(m, "id subject_id week kind title description created_at deadline section");
+    Object deadline = m.get("deadline");
+    if (deadline != null && !deadline.toString().isBlank())
+      out.put("deadline", SubmissionDeadline.instant(deadline.toString()).toString());
+    var now = Instant.now();
+    boolean closed = "assignment".equals(m.get("section")) && SubmissionDeadline.closed(m, now);
+    out.put("server_now", now.toString());
+    out.put("submission_closed", closed);
+    var user = s.user();
+    String status = null;
+    if (role(user, "student") && "assignment".equals(m.get("section"))) {
+      boolean graded = s.find("SELECT g.value FROM grade_entries g JOIN assessments a ON a.id=g.assessment_id WHERE a.material_id=? AND a.group_id=? AND g.student_id=? AND g.is_demo=0 AND g.generated_origin=0 AND a.archived=0 AND g.value<>'NP' LIMIT 1",
+          m.get("id"), user.get("group_id"), user.get("id")) != null;
+      boolean submitted = s.find("SELECT t.id FROM submissions t WHERE t.material_id=? AND t.student_id=? AND (length(trim(t.text))>0 OR EXISTS(SELECT 1 FROM submission_files f WHERE f.submission_id=t.id))",
+          m.get("id"), user.get("id")) != null;
+      status = graded ? "graded" : submitted ? "submitted" : closed ? "overdue" : "not_submitted";
+    }
+    out.put("student_status", status);
     out.put("published", yes(m.get("published")));
     out.put("group_ids", s.list(m, "group_ids"));
     out.put(
@@ -226,6 +243,11 @@ class Academy {
             "SELECT id,name,size,mime FROM attachments WHERE material_id=? ORDER BY id",
             m.get("id")));
     return out;
+  }
+
+  @GetMapping("/materials/{id}")
+  Object material(@PathVariable int id) {
+    return materialJson(s.material(s.user(), id));
   }
 
   @GetMapping("/subjects/{id}/materials")
@@ -305,6 +327,8 @@ class Academy {
       v.put("week", b.get("week") == null ? null : num(b.get("week"), 1, 15));
     if (b.containsKey("deadline"))
       v.put("deadline", b.get("deadline") == null ? null : deadline(b.get("deadline")));
+    String kind = (String) v.getOrDefault("kind", old == null ? null : old.get("kind"));
+    v.put("section", Set.of("lab", "sro").contains(kind) ? "assignment" : "resource");
     var merged = fields();
     if (old != null) merged.putAll(old);
     merged.putAll(v);

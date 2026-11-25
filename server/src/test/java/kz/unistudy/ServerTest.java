@@ -341,7 +341,7 @@ class ServerTest {
         .andExpect(status().isOk())
         .andExpect(header().string("Cache-Control", "no-store"))
         .andExpect(header().string("X-Content-Type-Options", "nosniff"))
-        .andExpect(header().string("Referrer-Policy", "no-referrer"))
+        .andExpect(header().string("Referrer-Policy", "strict-origin-when-cross-origin"))
         .andExpect(header().string("Content-Security-Policy", org.hamcrest.Matchers.containsString("frame-ancestors 'none'")));
   }
 }

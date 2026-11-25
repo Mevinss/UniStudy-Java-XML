@@ -45,8 +45,10 @@ class FilesApi {
     return blobs.download(f);
   }
 
-  void assignment(Map<String, Object> u, Object id) {
-    if (!"assignment".equals(s.material(u, id).get("section"))) throw ApiError.missing();
+  Map<String, Object> assignment(Map<String, Object> u, Object id) {
+    var material = s.material(u, id);
+    if (!"assignment".equals(material.get("section"))) throw ApiError.missing();
+    return material;
   }
 
   Map<String, Object> submission(Map<String, Object> u, Object id, boolean change) {
@@ -54,7 +56,8 @@ class FilesApi {
     var sub = s.get("submissions", id);
     if (role(u, "student") && !Objects.equals(sub.get("student_id"), u.get("id")))
       throw ApiError.missing();
-    assignment(u, sub.get("material_id"));
+    var material = assignment(u, sub.get("material_id"));
+    if (change) SubmissionDeadline.requireOpen(material, Instant.now());
     return sub;
   }
 
@@ -89,7 +92,7 @@ class FilesApi {
     keys(b, "text");
     var u = s.user();
     if (!role(u, "student")) throw ApiError.denied();
-    assignment(u, id);
+    SubmissionDeadline.requireOpen(assignment(u, id), Instant.now());
     s.db.update(
         "INSERT INTO submissions(material_id,student_id,text,updated_at) VALUES(?,?,?,?) ON"
             + " CONFLICT(material_id,student_id) DO UPDATE SET"
@@ -104,9 +107,14 @@ class FilesApi {
 
   @PostMapping("/submissions/{id}/files")
   Object uploadSubmission(@PathVariable int id, @RequestParam MultipartFile file) {
-    submission(s.user(), id, true);
+    var u = s.user();
+    submission(u, id, true);
+    var result = blobs.upload(true, id, file);
+    // A slow copy can cross the deadline. Throw inside this transaction so both
+    // the inserted row and Blobs rollback cleanup remove the rejected upload.
+    submission(u, id, true);
     s.update("submissions", id, fields("updated_at", Instant.now().toString()));
-    return blobs.upload(true, id, file);
+    return result;
   }
 
   @DeleteMapping("/submission-files/{id}")

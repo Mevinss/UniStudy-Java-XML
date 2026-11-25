@@ -158,3 +158,18 @@ CREATE TABLE IF NOT EXISTS import_runs (
 	report JSON NOT NULL, 
 	PRIMARY KEY ("key")
 );
+CREATE TABLE IF NOT EXISTS grade_components (
+ subject_id INTEGER NOT NULL REFERENCES subjects(id), group_id INTEGER NOT NULL REFERENCES groups(id),
+ student_id INTEGER NOT NULL REFERENCES users(id), rk1 INTEGER, rk2 INTEGER, exam INTEGER,
+ version INTEGER NOT NULL DEFAULT 0,
+ PRIMARY KEY(subject_id,group_id,student_id),
+ CHECK(rk1 IS NULL OR rk1 BETWEEN 0 AND 100), CHECK(rk2 IS NULL OR rk2 BETWEEN 0 AND 100), CHECK(exam IS NULL OR exam BETWEEN 0 AND 100)
+);
+CREATE TABLE IF NOT EXISTS grade_audit (
+ id INTEGER PRIMARY KEY, assessment_id INTEGER, subject_id INTEGER NOT NULL,
+ group_id INTEGER NOT NULL, student_id INTEGER NOT NULL, component TEXT NOT NULL,
+ old_value TEXT, new_value TEXT, changed_by INTEGER NOT NULL, changed_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_grade_audit_scope ON grade_audit(subject_id,group_id,student_id);
+
+CREATE TABLE IF NOT EXISTS grade_merge_archive (version INTEGER PRIMARY KEY, created_at TEXT NOT NULL, data TEXT NOT NULL);

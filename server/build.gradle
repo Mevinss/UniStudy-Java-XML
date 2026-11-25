@@ -3,7 +3,7 @@ plugins {
     id 'org.springframework.boot' version '3.5.8'
 }
 group = 'kz.unistudy'
-version = '5.2.0'
+version = '5.7.0'
 repositories { mavenCentral() }
 dependencies {
     implementation platform('org.springframework.boot:spring-boot-dependencies:3.5.8')
