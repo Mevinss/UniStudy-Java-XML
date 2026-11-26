@@ -17,6 +17,7 @@ import java.util.function.Consumer;
 /** Java activity hosting XML layouts and role-scoped screen controllers. */
 public class MainActivity extends Activity {
     private static Api sharedApi;
+    private final LocationAction locationAction=new LocationAction(this);
     public Api api;
     public JSONObject user;
     public JSONArray subjects=new JSONArray(), groups=new JSONArray();
@@ -46,7 +47,7 @@ public class MainActivity extends Activity {
     public boolean busy(){return pending>0;}
     public void message(String value){Toast.makeText(this,value,Toast.LENGTH_LONG).show();}
     public void confirm(String title,String body,Runnable yes){new AlertDialog.Builder(this).setTitle(title).setMessage(body).setNegativeButton("Бас тарту",null).setPositiveButton("Иә",(d,w)->yes.run()).show();}
-    public LinearLayout page(String title,String subtitle){pageEpoch++;container.removeAllViews();View v=getLayoutInflater().inflate(R.layout.page,container,false);container.addView(v);fadeIn(v);((TextView)v.findViewById(R.id.page_title)).setText(title);TextView caption=v.findViewById(R.id.page_subtitle);caption.setText(subtitle);caption.setVisibility(subtitle.isEmpty()?View.GONE:View.VISIBLE);v.findViewById(R.id.overflow).setOnClickListener(anchor -> overflow(anchor));return v.findViewById(R.id.page_body);}
+    public LinearLayout page(String title,String subtitle){pageEpoch++;container.removeAllViews();View v=getLayoutInflater().inflate(R.layout.page,container,false);container.addView(v);((TextView)v.findViewById(R.id.page_title)).setText(title);TextView caption=v.findViewById(R.id.page_subtitle);caption.setText(subtitle);caption.setVisibility(subtitle.isEmpty()?View.GONE:View.VISIBLE);v.findViewById(R.id.overflow).setOnClickListener(anchor -> overflow(anchor));return v.findViewById(R.id.page_body);}
     private void fadeIn(View view) {
         if (!ValueAnimator.areAnimatorsEnabled()) return;
         view.setAlpha(0.86f);
@@ -123,7 +124,7 @@ public class MainActivity extends Activity {
         LinearLayout form=Ui.form(this);
         EditText url=Ui.field(form,"Сервер адресі",api.endpoint(),false);
         url.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI);
-        Ui.text(form,"Эмуляторда http://10.0.2.2:8000 адресін қолданыңыз. Телефон мен компьютерді бір Wi-Fi желісіне қосып, компьютердің жергілікті IP адресін және сервер портын енгізіңіз.");
+        Ui.text(form,"Эмуляторда http://10.0.2.2:8000 адресін қолданыңыз. Телефон үшін интернеттегі сервер: https://desktop-pi67gp5.tailc1ea73.ts.net (кез келген желіде жұмыс істейді, компьютер қосулы болуы керек).");
         TextView status=Ui.text(form,"");
         status.setVisibility(View.GONE);
         status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
@@ -172,7 +173,7 @@ public class MainActivity extends Activity {
             Ui.secondary(manage,"Пәндер мен оқытушылар",()->navigate("subjects"));
             Ui.secondary(manage,"Кестені басқару",()->navigate("schedule"));
         }
-        LinearLayout row=Ui.row(p);Ui.secondary(row,"Материалдар",()->navigate("materials"));Ui.secondary(row,"Тапсырмалар",()->navigate("assignments"));Ui.secondary(p,"Бағалар журналы",()->navigate("journal"));Ui.title(p,"Менің пәндерім · "+subjects.length());
+        LinearLayout row=Ui.row(p);Ui.secondary(row,"Материалдар",()->navigate("materials"));Ui.secondary(row,"Тапсырмалар",()->navigate("assignments"));Ui.secondary(p,staff()?"Бағалар журналы":"Менің бағаларым",()->navigate("journal"));Ui.title(p,"Менің пәндерім · "+subjects.length());
         for(JSONObject s:Ui.list(subjects)){LinearLayout c=Ui.card(p);subjectBadge(c,s);Ui.title(c,Ui.s(s,"name"));Ui.text(c,Ui.s(s,"teacher_name"));Ui.secondary(c,"Материалдарға өту",()->{content.selectSubject(s.optInt("id"));navigate("materials");});}
         Ui.secondary(p,"Деректерді жаңарту",this::refresh);
     }
@@ -195,7 +196,7 @@ public class MainActivity extends Activity {
             if(staff()) actions.put("Материал қосу", content::startNewMaterial);
         }
         if(route.equals("schedule") && admin()) actions.put("Сабақ қосу", academic::addLesson);
-        if(!route.equals("journal")) actions.put("Бағалар журналы", () -> navigate("journal"));
+        if(!route.equals("journal")) actions.put(staff()?"Бағалар журналы":"Менің бағаларым", () -> navigate("journal"));
         if(!route.equals("schedule")) actions.put("Сабақ кестесі", () -> navigate("schedule"));
         if(admin()&&!route.equals("admin")) actions.put("Әкімші панелі", () -> navigate("admin"));
         if(route.equals("profile")) actions.put("Аккаунттан шығу", this::logout);
@@ -213,27 +214,31 @@ public class MainActivity extends Activity {
         Ui.text(identity, Ui.s(user,"username") + (group.isEmpty() ? "" : "  ·  " + group)).setTextColor(android.graphics.Color.WHITE);
         LinearLayout account = Ui.card(p);
         Ui.title(account, "Аккаунт");
-        Ui.secondary(account, "Логинді өзгерту", this::editProfile);
-        Ui.secondary(account, "Профиль деректерін өңдеу", this::editProfile);
-        Ui.secondary(account, "Құпиясөзді өзгерту", this::passwordPage);
+        Ui.menu(account, "Логинді өзгерту", this::editProfile);
+        Ui.menu(account, "Профиль деректерін өңдеу", this::editProfile);
+        Ui.menu(account, "Құпиясөзді өзгерту", this::passwordPage);
         LinearLayout study = Ui.card(p);
         Ui.title(study, "Оқу");
-        Ui.secondary(study, "Менің пәндерім", () -> navigate("subjects"));
-        Ui.secondary(study, "Бағалар журналы", () -> navigate("journal"));
-        Ui.secondary(study, "Жүктелген файлдар", () -> navigate("downloads"));
-        Ui.secondary(study, "Сабақ кестесі", () -> navigate("schedule"));
+        Ui.menu(study, "Менің пәндерім", () -> navigate("subjects"));
+        Ui.menu(study, staff()?"Бағалар журналы":"Менің бағаларым", () -> navigate("journal"));
+        Ui.menu(study, "Жүктелген файлдар", () -> navigate("downloads"));
+        Ui.menu(study, "Сабақ кестесі", () -> navigate("schedule"));
         if(staff()) {
             LinearLayout manage = Ui.card(p);
             Ui.title(manage, "Басқару");
-            Ui.secondary(manage, "Топтар мен студенттер", () -> navigate("groups"));
+            Ui.menu(manage, "Топтар мен студенттер", () -> navigate("groups"));
             if(admin()) {
-                Ui.secondary(manage, "Оқытушылар мен студенттер", () -> navigate("admin"));
-                Ui.secondary(manage, "Пәндер мен оқытушылар", () -> navigate("subjects"));
-                Ui.secondary(manage, "Кестені басқару", () -> navigate("schedule"));
+                Ui.menu(manage, "Оқытушылар мен студенттер", () -> navigate("admin"));
+                Ui.menu(manage, "Пәндер мен оқытушылар", () -> navigate("subjects"));
+                Ui.menu(manage, "Кестені басқару", () -> navigate("schedule"));
             }
         }
-        Ui.secondary(p, "Сервер баптауы", this::server);
-        Ui.secondary(p, "Аккаунттан шығу", this::logout);
+        Ui.menu(p, "Сервер баптауы", this::server);
+        Ui.menu(p, "Аккаунттан шығу", this::logout);
+        LinearLayout contacts=Ui.card(p);Ui.title(contacts,"Біздің контактілер");
+        Ui.menu(contacts,"☎ +77018601864",()->{try{startActivity(new Intent(Intent.ACTION_DIAL,Uri.parse("tel:+77018601864")));}catch(ActivityNotFoundException e){message("Қоңырау қолданбасы табылмады.");}});
+        Ui.menu(contacts,"Біздің мекенжай · Пушкина, 11",()->startActivity(new Intent(this,MapActivity.class)));
+
     }
     private void editProfile() {
         LinearLayout form = Ui.form(this);
@@ -396,5 +401,7 @@ public class MainActivity extends Activity {
     @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);if(request==702){Consumer<List<Uri>> callback=picker;picker=null;if(result==RESULT_OK&&data!=null&&callback!=null){List<Uri> uris=new ArrayList<>();if(data.getClipData()!=null)for(int i=0;i<data.getClipData().getItemCount();i++)uris.add(data.getClipData().getItemAt(i).getUri());else if(data.getData()!=null)uris.add(data.getData());callback.accept(uris);}}}
     public void openFile(Api.LocalFile file){startActivity(new Intent(this,FileViewerActivity.class).putExtra("path",file.file.getAbsolutePath()).putExtra("name",Ui.s(file.meta,"name")).putExtra("mime",Ui.s(file.meta,"mime")).putExtra("title",file.title));}
     @Override public void onBackPressed(){if(busy())return;if(user==null)showLogin();else if(route.equals("subject"))navigate("subjects");else if(!route.equals("home"))navigate("home");else if(academic.hasDraft()||content.hasDraft())confirm("Шығу","Сақталмаған өзгерістер жойылады. Қосымшаны жабасыз ба?",this::finish);else super.onBackPressed();}
-    @Override protected void onDestroy(){destroyed=true;workers.shutdown();super.onDestroy();}
+    @Override public void onRequestPermissionsResult(int code,String[] permissions,int[] grants){super.onRequestPermissionsResult(code,permissions,grants);if(code==703)locationAction.permissionResult();}
+    @Override protected void onStop(){locationAction.stop();super.onStop();}
+    @Override protected void onDestroy(){locationAction.stop();content.discardDraft();destroyed=true;workers.shutdown();super.onDestroy();}
 }

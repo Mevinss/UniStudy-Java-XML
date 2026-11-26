@@ -1,0 +1,10 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/map_root" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:background="@color/canvas">
+<Button android:id="@+id/map_back" style="@style/SecondaryButton" android:text="‹ Жеке кабинет"/>
+<TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:padding="16dp" android:text="Біздің мекенжай\nАстана қаласы, Пушкина көшесі, 11" android:textSize="20sp" android:textColor="@color/ink"/>
+<org.osmdroid.views.MapView android:id="@+id/address_map" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"/>
+<TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:padding="8dp" android:text="© OpenStreetMap contributors · openstreetmap.org/copyright" android:autoLink="web" android:textColor="@color/ink" android:textSize="12sp"/>
+<TextView android:id="@+id/map_status" android:layout_width="match_parent" android:layout_height="wrap_content" android:padding="12dp" android:text="Мекенжай белгісі тұрақты. GPS тек батырманы басқанда сұралады." android:textColor="@color/muted"/>
+<LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:padding="8dp">
+<Button android:id="@+id/map_address" style="@style/SecondaryButton" android:layout_width="0dp" android:layout_weight="1" android:text="⌖ Мекенжай"/>
+<Button android:id="@+id/map_me" style="@style/PrimaryButton" android:layout_width="0dp" android:layout_weight="1" android:text="◎ Менің орным"/>
+</LinearLayout></LinearLayout>

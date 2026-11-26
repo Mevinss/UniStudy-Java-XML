@@ -1,4 +1,4 @@
-<ripple xmlns:android="http://schemas.android.com/apk/res/android" android:color="#245555D9">
+<ripple xmlns:android="http://schemas.android.com/apk/res/android" android:color="#2414B8A6">
     <item android:id="@android:id/mask">
         <shape><solid android:color="#FFFFFF"/></shape>
     </item>
@@ -8,7 +8,7 @@
                 <layer-list>
                     <item android:width="26dp" android:height="3dp" android:gravity="bottom|center_horizontal">
                         <shape>
-                            <solid android:color="#A19BFA"/>
+                            <solid android:color="#14B8A6"/>
                             <corners android:radius="2dp"/>
                         </shape>
                     </item>

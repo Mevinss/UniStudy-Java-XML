@@ -32,12 +32,13 @@ public final class FileViewerActivity extends Activity {
             name=getIntent().getStringExtra("name");if(name==null||name.isEmpty())name=file.getName();
             mime=getIntent().getStringExtra("mime");if(mime==null||mime.isEmpty())mime=android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension());if(mime==null)mime="application/octet-stream";
             ((TextView)findViewById(R.id.content_name)).setText(name);findViewById(R.id.content_external).setOnClickListener(v->external());
+            findViewById(R.id.content_save).setOnClickListener(v->saveDocument());
             page=state==null?0:state.getInt("page",0);
             if(extension().equals("pdf")||mime.equals("application/pdf")){pages.setVisibility(View.VISIBLE);previous.setOnClickListener(v->{page--;pdf();});next.setOnClickListener(v->{page++;pdf();});pdf();}
             else if(extension().equals("txt")||mime.startsWith("text/"))loadText();
             else if(mime.startsWith("image/")||extension().matches("png|jpg|jpeg|gif|webp|bmp"))loadImage();
             else{progress.setVisibility(View.GONE);status.setText("Бұл файлды көру үшін құрылғыдағы сәйкес қолданбаны таңдаңыз.");external();}
-        }catch(Exception e){failure(e);findViewById(R.id.content_external).setEnabled(false);}
+        }catch(Exception e){failure(e);findViewById(R.id.content_external).setEnabled(false);findViewById(R.id.content_save).setEnabled(false);}
     }
     private String extension(){int dot=name.lastIndexOf('.');return dot<0?"":name.substring(dot+1).toLowerCase(Locale.ROOT);}
     private void failure(Exception e){if(destroyed)return;progress.setVisibility(View.GONE);status.setText("Файл ашылмады: "+e.getMessage());}
@@ -58,6 +59,14 @@ public final class FileViewerActivity extends Activity {
         else{BitmapFactory.Options bounds=new BitmapFactory.Options();bounds.inJustDecodeBounds=true;BitmapFactory.decodeFile(file.getPath(),bounds);bounds.inJustDecodeBounds=false;bounds.inSampleSize=Math.max(1,(Math.max(bounds.outWidth,bounds.outHeight)+1599)/1600);Bitmap bitmap=BitmapFactory.decodeFile(file.getPath(),bounds);if(bitmap==null)throw new IOException("Сурет пішімі қолдау таппады");drawable=new BitmapDrawable(getResources(),bitmap);}
         runOnUiThread(()->{if(destroyed)return;image.setImageDrawable(drawable);progress.setVisibility(View.GONE);if(Build.VERSION.SDK_INT>=28&&drawable instanceof AnimatedImageDrawable)((AnimatedImageDrawable)drawable).start();});
     }catch(Exception e){runOnUiThread(()->failure(e));}});}
+    private void saveDocument(){try{Intent intent=new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(mime).putExtra(Intent.EXTRA_TITLE,name);startActivityForResult(intent,704);}catch(ActivityNotFoundException e){status.setText("Жүйелік файл сақтағыш табылмады.");}}
+    @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);if(request!=704||result!=RESULT_OK||data==null||data.getData()==null)return;
+        Uri destination=data.getData();progress.setVisibility(View.VISIBLE);status.setText("Файл сақталуда…");findViewById(R.id.content_save).setEnabled(false);
+        worker.execute(()->{try(InputStream in=new FileInputStream(file);OutputStream out=getContentResolver().openOutputStream(destination,"w")){
+            if(out==null)throw new IOException("Сақтау орны ашылмады");byte[] buffer=new byte[32768];int count;while((count=in.read(buffer))!=-1){if(Thread.currentThread().isInterrupted())throw new IOException("Сақтау тоқтатылды");out.write(buffer,0,count);}out.flush();
+            runOnUiThread(()->{if(destroyed)return;progress.setVisibility(View.GONE);status.setText("✓ Файл құрылғыға сақталды");findViewById(R.id.content_save).setEnabled(true);});
+        }catch(Exception e){runOnUiThread(()->{if(destroyed)return;progress.setVisibility(View.GONE);status.setText("Сақтау мүмкін болмады. Бос орынды және файл рұқсатын тексеріп, қайта көріңіз.");findViewById(R.id.content_save).setEnabled(true);});}});
+    }
     private void external(){try{Uri uri=FileProvider.getUriForFile(this,getPackageName()+".files",file);Intent intent=new Intent(Intent.ACTION_VIEW).setDataAndType(uri,mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);intent.setClipData(ClipData.newRawUri(name,uri));startActivity(Intent.createChooser(intent,"Файлды ашу"));}catch(ActivityNotFoundException e){status.setText("Бұл файл түрін ашатын қолданба орнатылмаған.");}catch(Exception e){failure(e);}}
     @Override public void onSaveInstanceState(Bundle state){state.putInt("page",page);super.onSaveInstanceState(state);}
     @Override public void onDestroy(){destroyed=true;if(Build.VERSION.SDK_INT>=28&&image!=null&&image.getDrawable() instanceof AnimatedImageDrawable)((AnimatedImageDrawable)image.getDrawable()).stop();if(image!=null)image.setImageDrawable(null);worker.shutdownNow();super.onDestroy();}

@@ -48,7 +48,7 @@ public final class Api {
         }
     }
     private static final MediaType JSON = MediaType.get("application/json; charset=utf-8");
-    private static final long UPLOAD_LIMIT = 100L * 1024 * 1024;
+    private static final long UPLOAD_LIMIT = 200L * 1024 * 1024;
     private final Context context;
     private final SharedPreferences config;
     private final SecureStore secure;
@@ -96,11 +96,15 @@ public final class Api {
         return failure.getMessage() == null ? "Сұрау орындалмады" : failure.getMessage();
     }
 
+    private static String defaultEndpoint(){
+        boolean emulator=android.os.Build.FINGERPRINT.startsWith("generic")||android.os.Build.MODEL.contains("Emulator")||android.os.Build.MODEL.contains("Android SDK")||android.os.Build.HARDWARE.contains("goldfish")||android.os.Build.HARDWARE.contains("ranchu");
+        return emulator?"http://10.0.2.2:8000":"https://desktop-pi67gp5.tailc1ea73.ts.net";
+    }
     public Api(Context context) {
         this.context = context.getApplicationContext();
         config = this.context.getSharedPreferences("config", Context.MODE_PRIVATE);
         secure = new SecureStore(this.context);
-        endpoint = config.getString("endpoint", "http://10.0.2.2:8000");
+        endpoint = config.getString("endpoint", defaultEndpoint());
         try { String raw = secure.read(); session = raw == null ? null : new JSONObject(raw); }
         catch (Exception invalidSession) { secure.clear(); }
     }
@@ -414,7 +418,7 @@ public final class Api {
                 if (sizeColumn >= 0 && !cursor.isNull(sizeColumn)) queriedSize = cursor.getLong(sizeColumn);
             }
         }
-        if (queriedSize > UPLOAD_LIMIT) throw new IllegalArgumentException("Файл 100 МБ-тан аспауы керек");
+        if (queriedSize > UPLOAD_LIMIT) throw new IllegalArgumentException("Файл 200 МБ-тан аспауы керек");
         final long size = queriedSize;
         String type = context.getContentResolver().getType(uri);
         final MediaType mime = MediaType.parse(type == null ? "application/octet-stream" : type);
@@ -430,7 +434,7 @@ public final class Api {
                     while ((count = input.read(buffer)) != -1) {
                         requireCurrent(captured);
                         copied += count;
-                        if (copied > UPLOAD_LIMIT) throw new IOException("Файл 100 МБ-тан аспауы керек");
+                        if (copied > UPLOAD_LIMIT) throw new IOException("Файл 200 МБ-тан аспауы керек");
                         sink.write(buffer, 0, count);
                     }
                 }

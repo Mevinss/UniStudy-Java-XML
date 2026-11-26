@@ -1,0 +1,79 @@
+/* Android parity layer: tokens copied from android/app/src/main/res (colors.xml, drawables, styles). */
+:root{--ink:#243b6b;--muted:#566579;--teal:#243b6b;--cream:#f5f7fc;--line:#e7e8f0;--mint:#eff3f9;--white:#fff;--accent:#14b8a6;--red:#b42335;
+font-family:Roboto,"Segoe UI",system-ui,-apple-system,sans-serif;background:var(--cream);color:var(--ink)}
+body{background:var(--cream)}
+h1,h2,h3{color:var(--ink);letter-spacing:0}
+h1{font-size:28px;font-weight:700;line-height:1.2}
+h2{font-size:19px;font-weight:700;line-height:1.3}
+h3{font-size:16px;font-weight:700}
+p,.muted,.meta{font-size:14px;color:var(--muted);line-height:1.45}
+/* cards */
+.card{background:#fff;border:0;border-radius:20px;padding:18px;box-shadow:none}
+.stack{gap:8px}
+/* buttons: primary indigo r12, secondary #eff3f9 + border r10 */
+button{min-height:48px;border-radius:12px;padding:8px 16px;background:var(--ink);color:#fff;font-size:14px;font-weight:400;letter-spacing:0}
+button.secondary,button.ghost{background:#eff3f9;color:var(--ink);border:1px solid #d9e2ef;border-radius:10px}
+button.danger{background:#eff3f9;color:var(--red);border:1px solid #d9e2ef;border-radius:10px}
+button:disabled{background:#d9e3e8;color:var(--muted);opacity:1}
+form>button,.card>button,main>button,.authcard button{width:100%}
+form{gap:6px}
+/* fields: #fafafe, 1dp #dadce9, r14, min-height 52 */
+label{font-size:12px;font-weight:400;color:var(--muted);gap:5px}
+input,select,textarea{background:#fafafe;border:1px solid #dadce9;border-radius:14px;min-height:52px;padding:14px;color:var(--ink)}
+/* pills: lavender r20, 11sp */
+.pill,.kind-badge{background:#edf2f8;color:var(--ink);border-radius:20px;padding:6px 10px;font-size:11px;font-weight:400;display:inline-flex;align-items:center;gap:6px;justify-self:start}
+.pill svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.eyebrow{letter-spacing:0;text-transform:none;font-size:11px;color:var(--ink)}
+/* page frame: 22dp padding, phone-width column on large screens */
+main{max-width:640px;margin:0 auto;padding:22px 22px calc(96px + env(safe-area-inset-bottom));gap:12px;position:relative}
+.topbar{position:absolute;top:0;left:0;right:0;max-width:640px;margin:0 auto;padding:calc(18px + env(safe-area-inset-top)) 22px 0;border:0;display:flex;justify-content:flex-end;pointer-events:none;z-index:6;background:transparent}
+.topbar>*{pointer-events:auto}
+.top-actions{display:flex}
+.overflow-toggle,.overflow-menu>summary{width:48px;height:48px;min-height:48px;padding:0;border:0;background:transparent;color:var(--ink);font-size:24px;border-radius:50%;display:grid;place-items:center;list-style:none;cursor:pointer}
+.overflow-toggle::-webkit-details-marker{display:none}
+.pagehead{display:grid;gap:8px;margin:calc(48px - 22px + 22px) 0 6px;padding-right:56px}
+main{padding-top:calc(18px + env(safe-area-inset-top))}
+.pagehead h1{min-height:48px;display:flex;align-items:center}
+.pagehead p{margin-bottom:6px}
+.section-title{margin-top:8px}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.row2 button{margin:0}
+/* hero: gradient #20375c -> #3c598f, r20, 20dp padding */
+.hero{background:linear-gradient(90deg,#20375c,#3c598f);color:#fff;border:0;border-radius:20px;padding:20px;display:grid;gap:8px;margin:14px 0;box-shadow:none}
+.hero h1{color:#fff;font-size:26px;max-width:none;margin-top:8px}
+.hero-art{justify-self:end;width:166px;max-width:60%}
+.hero-art svg{display:block;width:100%;height:auto}
+.hero button.secondary{width:auto;justify-self:start;margin-top:6px}
+/* bottom nav: white, 1dp #e7e8f0 top border, 3dp accent bar under selected item */
+.nav{background:#fff;border-top:1px solid #e7e8f0;padding:4px 0 calc(4px + env(safe-area-inset-bottom));gap:0;justify-content:center}
+.nav button{position:relative;flex:1;max-width:128px;min-width:0;min-height:56px;padding:5px 2px 7px;border:0;border-radius:0;background:transparent;color:var(--muted);font-size:11px;gap:3px}
+.nav button.active{background:transparent;color:var(--ink)}
+.nav button.active::after{content:"";position:absolute;bottom:0;left:50%;width:26px;height:3px;margin-left:-13px;border-radius:2px;background:var(--accent)}
+.nav svg{width:24px;height:24px}
+/* login */
+.auth{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:0;padding:24px;min-height:100dvh;max-width:480px;margin:0 auto}
+.auth-art{width:124px;height:82px}
+.auth-art svg{width:100%;height:100%;display:block}
+.auth-title{font-size:32px;font-weight:700;color:var(--ink);margin:0 0 14px}
+.authcard{width:100%;padding:20px;border:0;box-shadow:none;display:grid;gap:6px;border-radius:20px}
+.authcard h2{margin-bottom:4px}
+.notice{font-size:14px;color:var(--muted)}
+.notice.error{color:var(--red)}
+.empty{color:var(--muted);font-size:14px}
+@media(min-width:900px){.nav{justify-content:center}.nav button{max-width:128px}}
+.authcard .password-eye,form .password-eye{width:46px;min-height:46px;padding:0;background:transparent;border:0;color:var(--muted)}
+/* profile */
+.hero.identity{margin:6px 0 8px;gap:6px}
+.hero.identity .pill{background:#edf2f8;color:var(--ink)}
+.hero.identity h2{color:#fff;font-size:19px}
+.hero.identity p{color:#fff}
+.menu-row{display:grid;grid-template-columns:24px 1fr 16px;align-items:center;gap:14px;text-align:left;background:#eff3f9;color:var(--ink);border:1px solid #d9e2ef;border-radius:10px;padding:8px 16px;width:100%;font-size:16px}
+.menu-row svg{width:22px;height:22px;fill:none;stroke:var(--accent);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.menu-row .chev{font-size:22px;color:var(--ink);justify-self:end}
+.card>details,.card details.card{background:#eff3f9;border:1px solid #d9e2ef;border-radius:10px;padding:0}
+details.card{border-radius:20px}
+details>summary{cursor:pointer;list-style:none;padding:14px 16px;font-size:16px;font-weight:400;color:var(--ink)}
+details>summary::-webkit-details-marker{display:none}
+details[open]>summary{font-weight:700}
+details>form{padding:0 16px 16px}
+.card>details.profile-edit>form.card{box-shadow:none;background:transparent;padding:0}

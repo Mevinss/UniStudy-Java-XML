@@ -27,6 +27,16 @@ public final class Rules {
         visible.retainAll(available);
         return !visible.equals(new java.util.HashSet<>(selected));
     }
+    public static String displayScore(double value){return Double.isFinite(value)?java.math.BigDecimal.valueOf(value).setScale(2,java.math.RoundingMode.HALF_UP).stripTrailingZeros().toPlainString():"—";}
+    public static List<Integer> scheduleGroups(String kind,List<Integer> selected,List<Integer> allowed){
+        List<Integer> groups=new java.util.ArrayList<>(new java.util.LinkedHashSet<>(selected));
+        if(groups.isEmpty()||groups.contains(0)||!allowed.containsAll(groups)||(!"lecture".equals(kind)&&groups.size()!=1))throw new IllegalArgumentException("Invalid lesson groups");
+        return groups;
+    }
+    public static boolean submissionClosed(boolean closed,String deadline,String serverNow,long elapsedMillis){
+        if(closed)return true;if(deadline==null||deadline.isEmpty())return false;
+        try{return !java.time.OffsetDateTime.parse(serverNow).toInstant().plusMillis(Math.max(0,elapsedMillis)).isBefore(java.time.OffsetDateTime.parse(deadline).toInstant());}catch(Exception e){return true;}
+    }
     public static boolean validDate(String value){try{return LocalDate.parse(value).toString().equals(value);}catch(Exception e){return false;}}
     public static String teacherHeading(String fullName) {
         String name = fullName == null ? "" : fullName.trim();

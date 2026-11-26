@@ -23,6 +23,9 @@ import java.util.function.IntConsumer;
 public final class AcademicScreens {
     private final MainActivity host;
     private int subjectId, groupId, assessmentId, version;
+    private int filterKind, filterWeek;
+    private boolean journalInitialized, editorOpen, animateEditor;
+    private android.view.View firstGradeRow;
     private JSONObject book;
     private final Map<Integer,String> values = new LinkedHashMap<>();
     private final Map<Integer,String> original = new LinkedHashMap<>();
@@ -60,7 +63,7 @@ public final class AcademicScreens {
     }
     public boolean hasDraft() { return !values.equals(original); }
     public void discardDraft() { values.clear(); values.putAll(original); conflict=false; }
-    public void reset() { subjectId=groupId=assessmentId=version=0; book=null; values.clear(); original.clear(); conflict=false; bulk=""; selectedDay=LocalDate.parse(Ui.today()); monthView=true; }
+    public void reset() { filterKind=filterWeek=0;journalInitialized=false;editorOpen=false;animateEditor=false;subjectId=groupId=assessmentId=version=0; book=null; values.clear(); original.clear(); conflict=false; bulk=""; selectedDay=LocalDate.parse(Ui.today()); monthView=true; }
     private static LocalDate weekStart(LocalDate day) { return day.minusDays(day.getDayOfWeek().getValue()-1); }
     private static int integer(EditText e) { try { return Integer.parseInt(e.getText().toString().trim()); } catch(Exception ignored) { return 0; } }
     private static String value(EditText e) { return e.getText().toString().trim(); }
@@ -73,7 +76,7 @@ public final class AcademicScreens {
     }
     private void transition(Runnable action) {
         if(host.busy()) return;
-        if(hasDraft()) host.confirm("Сақталмаған бағалар", "Жалғастырсаңыз, енгізілген өзгерістер жойылады.", ()->{discardDraft(); action.run();});
+        if(hasDraft()) new AlertDialog.Builder(host).setTitle("Сақталмаған бағалар").setMessage("Жалғастырсаңыз, енгізілген өзгерістер жойылады.").setNegativeButton("Бас тарту",(d,w)->redrawSelection()).setOnCancelListener(d->redrawSelection()).setPositiveButton("Иә",(d,w)->{discardDraft();action.run();}).show();
         else action.run();
     }
     private List<JSONObject> groupsFor(JSONObject subject) {
@@ -92,57 +95,137 @@ public final class AcademicScreens {
     }
     private void clearBook() {book=null; assessmentId=version=0; values.clear(); original.clear(); conflict=false;}
     public void journal() {
+        firstGradeRow=null;
+        if(!journalInitialized){journalInitialized=true;if(host.staff()){filterKind=1;filterWeek=1;}}
         List<JSONObject> subjects=Ui.list(host.subjects);
         if(!subjects.isEmpty() && (subjectId==0 || host.subject(subjectId)==null)) {subjectId=first(subjects);clearBook();}
         List<JSONObject> groups=groupsFor(host.subject(subjectId));
         boolean found=false;for(JSONObject g:groups)if(g.optInt("id")==groupId)found=true;
         if(!found){groupId=first(groups);clearBook();}
-        LinearLayout page=host.page("Бағалар журналы",host.staff()?"Бір топ · бір бағалау · ортақ сақтау":"Менің нәтижелерім");
+        LinearLayout page=host.page(host.staff()?"Бағалар журналы":"Менің бағаларым","");
         choice(page,"Пән",subjects,subjectId,id->{if(id!=subjectId)transition(()->{subjectId=id;groupId=0;clearBook();journal();});});
-        choice(page,"Топ",groups,groupId,id->{if(id!=groupId)transition(()->{groupId=id;clearBook();journal();});});
-        Ui.text(page,"0–100 орташаға кіреді. НП — қатыспады, орташаға кірмейді. Бос ұяшық — баға жоқ.");
+        LinearLayout journalScope=host.staff()?Ui.row(page):page;
+        if(host.staff())choice(journalScope,"Топ",groups,groupId,id->{if(id!=groupId)transition(()->{groupId=id;clearBook();journal();});});
         if(subjectId==0||groupId==0){Ui.text(page,"Пән мен оған тіркелген топ қажет.");return;}
-        if(host.staff())Ui.button(page,"+ Бағалау",()->transition(this::createAssessment));
-        Ui.secondary(page,"Жаңарту",()->transition(()->{clearBook();journal();}));
+        LinearLayout tools=Ui.row(page);Ui.secondary(tools,"Жаңарту",()->transition(()->{clearBook();journal();}));
         if(book==null){
             Ui.text(page,"Журнал жүктелуде…");
             int sid=subjectId,gid=groupId;
-            host.run(()->host.api.object("/gradebook?subject_id="+sid+"&group_id="+gid,"GET",null),data->{book=data;journal();});
+            host.run(()->host.api.object("/gradebook?subject_id="+sid+"&group_id="+gid+filterQuery(),"GET",null),data->{book=data;journal();});
             return;
         }
-        List<JSONObject> assessments=Ui.list(book.optJSONArray("assessments"));
-        if(!host.staff()) {
-            int uid=host.user.optInt("id"); Ui.title(page,"Орташа балл: "+average(uid));
-            for(JSONObject a:assessments){LinearLayout c=Ui.card(page);Ui.title(c,Ui.s(a,"title"));Ui.text(c,Ui.s(a,"date")+" · "+a.optInt("week")+"-апта · "+Ui.kind(Ui.s(a,"kind")));Ui.badge(c,grade(a.optInt("id"),uid).replace("NP","НП"));}
-            if(assessments.isEmpty())Ui.text(page,"Бағалар әзірге жоқ.");
-            return;
-        }
-        if(assessments.isEmpty()){Ui.text(page,"Журналды бастау үшін бағалау қосыңыз.");return;}
-        if(assessmentId==0)chooseAssessment(assessments.get(0));
+        if(host.staff())weeklyTable(page);else studentWeeklyTable(page);
+        Ui.secondary(tools,"Есеп",()->{LinearLayout info=Ui.form(host);JSONObject policy=book.optJSONObject("policy");Ui.text(info,policy==null?"Есептеу ережесі расталмаған.":policy.optString("explanation","Есептеу ережесі расталмаған."));if(policy!=null)Ui.text(info,Ui.s(policy,"example"));Ui.text(info,"НП және бос мән орташаға кірмейді; 0 есепке кіреді. Кезең орташа мәндері ТК немесе РК емес.");new AlertDialog.Builder(host).setTitle("Есептеу ережелері").setView(Ui.scroll(info)).setPositiveButton("Жабу",null).show();});
+        if(host.staff())editorControls(page);
+        List<JSONObject> assessments=new ArrayList<>();for(JSONObject a:Ui.list(book.optJSONArray("assessments")))if(matchesAssessment(a))assessments.add(a);
+        if(!host.staff())return;
+        if(assessments.isEmpty()){Ui.button(page,"Баға қою",()->transition(this::openWeekly));return;}
+        boolean hasSelected=false;for(JSONObject a:assessments)if(a.optInt("id")==assessmentId)hasSelected=true;if(!hasSelected)chooseAssessment(preferredWeeklyAssessment(assessments));
         List<String> labels=new ArrayList<>();int selected=0;
-        for(int i=0;i<assessments.size();i++){JSONObject a=assessments.get(i);labels.add(a.optInt("week")+"-апта · "+Ui.s(a,"title")+" · "+Ui.s(a,"date"));if(a.optInt("id")==assessmentId)selected=i;}
-        Ui.spinner(page,"Бағалау",labels,selected,i->{JSONObject a=assessments.get(i);if(a.optInt("id")!=assessmentId)transition(()->{chooseAssessment(a);journal();});});
+        for(int i=0;i<assessments.size();i++){JSONObject a=assessments.get(i);labels.add((a.isNull("week")?"Жалпы":a.optInt("week")+"-апта")+" · "+Ui.s(a,"title")+" · "+Ui.s(a,"date"));if(a.optInt("id")==assessmentId)selected=i;}
+        boolean populated=assessmentHasGrades(assessmentId);
+        LinearLayout editorActions=Ui.row(page);Ui.button(editorActions,editorOpen?"Өзгерістерді қарау":populated?"Өзгерту":"Баға қою",()->{if(editorOpen){previewGrades();return;}editorOpen=true;animateEditor=true;redrawSelection(true);});if(editorOpen)Ui.secondary(editorActions,"Жабу",()->{editorOpen=false;redrawSelection();});
+        if(!editorOpen){animateEditor=false;return;}
+        LinearLayout editor=Ui.form(host);editor.setPadding(0,0,0,0);editor.setContentDescription("Апта бағаларын өңдеу");page.addView(editor);
+        if(animateEditor&&android.animation.ValueAnimator.areAnimatorsEnabled()){editor.setAlpha(.72f);editor.animate().alpha(1f).setDuration(180).setInterpolator(new android.view.animation.DecelerateInterpolator()).start();}animateEditor=false;
+        Ui.text(editor,"НП — қатыспады · бос — баға жоқ");
+        android.widget.TextView selectedLabel=Ui.text(editor,Ui.s(assessments.get(selected),"title"));selectedLabel.setContentDescription("Таңдалған жұмыс");
+        if(assessments.size()>1)Ui.secondary(editor,"Алдыңғы жұмыстар · "+assessments.size(),()->new AlertDialog.Builder(host).setTitle("Сақталған жұмыстар").setItems(labels.toArray(new String[0]),(dialog,index)->transition(()->{chooseAssessment(assessments.get(index));editorOpen=true;journal();})).setNegativeButton("Жабу",null).show());
         if(conflict){
-            Ui.text(page,"Журнал басқа құрылғыда өзгертілді. Енгізілген бағалар сақталды. Сервердегі мәндерді жүктеп, салыстырыңыз.");
-            Ui.button(page,"Сервердегі бағаларды салыстыру",this::reviewConflict);
+            Ui.text(editor,"Журнал басқа құрылғыда өзгертілді. Енгізілген бағалар сақталды. Сервердегі мәндерді жүктеп, салыстырыңыз.");
+            Ui.button(editor,"Сервердегі бағаларды салыстыру",this::reviewConflict);
         }
-        EditText fill=Ui.field(page,"Барлығына: 0–100 / НП / бос",bulk,false);watch(fill,s->bulk=s);
-        Ui.secondary(page,"Барлығына қолдану",()->{if(host.busy())return;if(!Rules.validGrade(value(fill))){Ui.error(fill,"0–100 немесе НП енгізіңіз");return;}String v=Rules.canonicalGrade(value(fill));for(Integer uid:values.keySet())values.put(uid,v==null?"":v);journal();});
+        LinearLayout bulkRow=Ui.row(editor);EditText fill=Ui.field(bulkRow,"Барлығына",bulk,false);watch(fill,s->bulk=s);
+        Ui.secondary(bulkRow,"Қолдану",()->{if(host.busy())return;if(!Rules.validGrade(value(fill))){Ui.error(fill,"0–100 немесе НП енгізіңіз");return;}String v=Rules.canonicalGrade(value(fill));for(Integer uid:values.keySet())values.put(uid,v==null?"":v);journal();});
         for(JSONObject student:Ui.list(book.optJSONArray("students"))){
-            int uid=student.optInt("id"); LinearLayout card=Ui.card(page);
-            Ui.title(card,Ui.s(student,"full_name"));Ui.text(card,"Сақталған орташа: "+average(uid));
-            EditText field=Ui.field(card,"Баға: 0–100 / НП",values.getOrDefault(uid,""),false);
-            watch(field,s->{values.put(uid,s);if(!Rules.validGrade(s))field.setError("0–100 немесе НП");});
-            Ui.secondary(card,"НП — қатыспады",()->field.setText("NP"));
-            Ui.secondary(card,"Бағаны тазалау",()->field.setText(""));
+            int uid=student.optInt("id");LinearLayout card=Ui.compactCard(editor),row=Ui.row(card);if(firstGradeRow==null)firstGradeRow=card;
+            android.widget.TextView name=Ui.text(row,Ui.s(student,"full_name"));name.setMaxLines(2);name.setEllipsize(android.text.TextUtils.TruncateAt.END);name.setTextColor(host.getColor(R.color.ink));name.setLayoutParams(new LinearLayout.LayoutParams(0,-2,2));
+            EditText field=Ui.field(row,"Баға",values.getOrDefault(uid,""),false);field.setContentDescription(Ui.s(student,"full_name")+" · Баға");
+            watch(field,value->{values.put(uid,value);if(!Rules.validGrade(value))field.setError("0–100 немесе НП");});
+            android.widget.Button absent=Ui.secondary(row,"НП",()->field.setText("NP"));absent.setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(host,48),Ui.dp(host,48)));absent.setPadding(0,0,0,0);absent.setContentDescription(Ui.s(student,"full_name")+" · НП");
         }
-        Ui.button(page,"Топ бағаларын сақтау",this::saveGrades);
-        Ui.secondary(page,"Өзгерістерді тастау",()->transition(()->journal()));
+        Ui.button(editor,"Топ бағаларын сақтау",this::previewGrades);
+        Ui.secondary(editor,"Өзгерістерді тастау",()->transition(()->journal()));
         int deleting=assessmentId;
-        Ui.secondary(page,"Бағалау бағанын жою",()->host.confirm("Бағалауды жою", "Осы бағандағы барлық бағалар жойылады.",()->{if(host.busy())return;host.run(()->host.api.object("/assessments/"+deleting,"DELETE",null),r->{clearBook();journal();});}));
+        Ui.danger(editor,"Бағалау бағанын жою",()->host.confirm("Бағалауды жою", "Осы бағандағы барлық бағалар жойылады.",()->{if(host.busy())return;host.run(()->host.api.object("/assessments/"+deleting,"DELETE",null),r->{clearBook();journal();});}));
     }
+    private boolean assessmentHasGrades(int id){for(JSONObject entry:Ui.list(book.optJSONArray("entries")))if(entry.optInt("assessment_id")==id&&!entry.isNull("value")&&!Ui.s(entry,"value").isEmpty())return true;return false;}
+    private void editorControls(LinearLayout page){
+        Ui.gap(page,12);LinearLayout segments=Ui.row(page);segments.setContentDescription("Сабақ түрі");for(int i=0;i<KINDS.size();i++){final int selected=i+1;android.widget.Button button=selected==filterKind?Ui.button(segments,Ui.kind(KINDS.get(i)),()->{}):Ui.secondary(segments,Ui.kind(KINDS.get(i)),()->{});button.setSelected(selected==filterKind);button.setContentDescription("Сабақ түрі · "+Ui.kind(KINDS.get(i)));button.setOnClickListener(view->transition(()->{filterKind=selected;resetEditorSelection();redrawSelection();}));}
+        android.widget.HorizontalScrollView strip=new android.widget.HorizontalScrollView(host);strip.setContentDescription("Аптаны таңдау");strip.setHorizontalScrollBarEnabled(false);page.addView(strip,new LinearLayout.LayoutParams(-1,-2));LinearLayout weeks=Ui.form(host);weeks.setPadding(0,0,0,0);weeks.setOrientation(LinearLayout.HORIZONTAL);strip.addView(weeks);for(int w=1;w<=15;w++){final int week=w;android.widget.Button button=w==filterWeek?Ui.button(weeks,String.valueOf(w),()->selectWeek(week)):Ui.secondary(weeks,String.valueOf(w),()->selectWeek(week));button.setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(host,48),Ui.dp(host,48)));button.setPadding(0,0,0,0);button.setContentDescription("Өңдеу аптасы "+w);button.setSelected(w==filterWeek);}strip.post(()->strip.scrollTo(Ui.dp(host,48*Math.max(0,filterWeek-3)),0));
+        Ui.title(page,filterWeek+"-апта · "+Ui.kind(KINDS.get(Math.max(0,filterKind-1))));
+    }
+    private void resetEditorSelection(){assessmentId=version=0;values.clear();original.clear();conflict=false;bulk="";editorOpen=false;animateEditor=true;}
+    private void selectWeek(int week){if(week==filterWeek)return;transition(()->{filterWeek=week;resetEditorSelection();redrawSelection();});}
+    private void redrawSelection(){redrawSelection(false);}
+    private void redrawSelection(boolean revealEditor){
+        android.view.View body=host.findViewById(R.id.page_body);int y=body!=null&&body.getParent() instanceof android.widget.ScrollView?((android.widget.ScrollView)body.getParent()).getScrollY():0;
+        journal();android.view.View next=host.findViewById(R.id.page_body),target=firstGradeRow;
+        if(next==null||!(next.getParent() instanceof android.widget.ScrollView))return;
+        next.getViewTreeObserver().addOnGlobalLayoutListener(new android.view.ViewTreeObserver.OnGlobalLayoutListener(){public void onGlobalLayout(){
+            if(next.getViewTreeObserver().isAlive())next.getViewTreeObserver().removeOnGlobalLayoutListener(this);
+            if(!(next.getParent() instanceof android.widget.ScrollView))return;android.widget.ScrollView scroll=(android.widget.ScrollView)next.getParent();
+            if(revealEditor&&target!=null&&target.isAttachedToWindow()){android.graphics.Rect bounds=new android.graphics.Rect();target.getDrawingRect(bounds);scroll.offsetDescendantRectToMyCoords(target,bounds);scroll.scrollTo(0,Math.max(0,bounds.top-Ui.dp(host,12)));}
+            else scroll.scrollTo(0,y);
+        }});
+    }
+
+    private void weekHeader(LinearLayout row,int week,int width){android.widget.TextView label=cell(row,String.valueOf(week),width,true);label.setContentDescription("Журнал аптасы "+week);markWeek(label,week,true);label.setOnClickListener(view->selectWeek(week));}
+    private void markWeek(android.widget.TextView cell,int week,boolean header){boolean selected=week==filterWeek;cell.setSelected(selected);if(selected){cell.setBackgroundColor(host.getColor(header?R.color.indigo:R.color.lavender));cell.setTextColor(host.getColor(header?R.color.surface:R.color.ink));if(header&&animateEditor&&android.animation.ValueAnimator.areAnimatorsEnabled()){cell.setAlpha(.7f);cell.animate().alpha(1f).setDuration(160).start();}}}
+    private JSONObject preferredWeeklyAssessment(List<JSONObject> assessments){
+        JSONObject oldest=null,graded=null;for(JSONObject assessment:assessments){int id=assessment.optInt("id");if(oldest==null||id<oldest.optInt("id"))oldest=assessment;for(JSONObject entry:Ui.list(book.optJSONArray("entries")))if(entry.optInt("assessment_id")==id&&!entry.isNull("value")&&(graded==null||id<graded.optInt("id")))graded=assessment;}return graded==null?oldest:graded;
+    }
+    private void openWeekly(){
+        if(!host.staff()||host.busy()||filterKind<1||filterWeek<1){host.message("Пән, топ, сабақ түрі мен аптаны таңдаңыз.");return;}
+        JSONObject request=Ui.j("subject_id",subjectId,"group_id",groupId,"kind",KINDS.get(filterKind-1),"week",filterWeek,"mode","real");
+        host.run(()->host.api.object("/gradebook/weekly","POST",request),result->{JSONObject selected=result.optJSONObject("assessment");int id=selected==null?0:selected.optInt("id");host.run(()->host.api.object("/gradebook?subject_id="+subjectId+"&group_id="+groupId+filterQuery(),"GET",null),fresh->{book=fresh;values.clear();original.clear();assessmentId=0;for(JSONObject assessment:Ui.list(fresh.optJSONArray("assessments")))if(assessment.optInt("id")==id)chooseAssessment(assessment);editorOpen=true;animateEditor=true;redrawSelection(true);});});
+    }
+    private String filterQuery(){return "&mode=real";}
+    private boolean matchesAssessment(JSONObject a){return (filterKind==0||KINDS.get(filterKind-1).equals(Ui.s(a,"kind")))&&(filterWeek==0||a.optInt("week")==filterWeek);}
+    private android.widget.TextView cell(LinearLayout row,String value,int width,boolean header){android.widget.TextView t=Ui.text(row,value);t.setTextSize(12);t.setMaxLines(2);t.setEllipsize(android.text.TextUtils.TruncateAt.END);t.setMinHeight(Ui.dp(host,48));t.setGravity(android.view.Gravity.CENTER_VERTICAL);t.setPadding(Ui.dp(host,8),4,4,4);t.setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(host,width),Ui.dp(host,64)));t.setBackgroundColor(android.graphics.Color.parseColor(header?"#EDF2F8":"#FFFFFF"));if(header)t.setTypeface(null,android.graphics.Typeface.BOLD);return t;}
+    private void weeklyTable(LinearLayout page){
+        Ui.title(page,"Апталық журнал");
+        Ui.text(page,Ui.list(book.optJSONArray("students")).size()+" студент").setContentDescription("Журнал студенттерінің саны");LinearLayout frame=Ui.row(page);frame.setContentDescription("Журнал кестесі");LinearLayout names=Ui.form(host);names.setPadding(0,0,0,0);frame.addView(names,new LinearLayout.LayoutParams(Ui.dp(host,150),-2));LinearLayout namesHeader=Ui.row(names);cell(namesHeader,"№",28,true);cell(namesHeader,"Студент",122,true);android.widget.HorizontalScrollView scroll=new android.widget.HorizontalScrollView(host);scroll.setHorizontalScrollBarEnabled(true);frame.addView(scroll,new LinearLayout.LayoutParams(0,-2,1));LinearLayout table=Ui.form(host);table.setPadding(0,0,0,0);scroll.addView(table);LinearLayout header=Ui.row(table);
+        for(int w=1;w<=15;w++)weekHeader(header,w,80);
+        scroll.post(()->scroll.scrollTo(Ui.dp(host,80*Math.max(0,filterWeek-2)),0));
+        String[] keys={"tk1","rk1","r1","tk2","rk2","r2","exam","final"};String[] labels={"ТК1","РК1","Р1","ТК2","РК2","Р2","Емтихан","Қорытынды"};for(String l:labels)cell(header,l,90,true);
+        int number=0;for(JSONObject student:Ui.list(book.optJSONArray("students"))){int uid=student.optInt("id");LinearLayout row=Ui.row(table);LinearLayout nameRow=Ui.row(names);cell(nameRow,String.valueOf(++number),28,false);android.widget.TextView studentCell=cell(nameRow,Ui.s(student,"full_name"),122,false);studentCell.setContentDescription("Журнал студенті · "+Ui.s(student,"full_name"));if(host.staff())studentCell.setOnClickListener(v->editComponents(student));
+            for(int w=1;w<=15;w++){final int selectedWeek=w;JSONObject weekly=null;for(JSONObject st:Ui.list(book.optJSONArray(filterKind>0?"kind_weekly":"weekly")))if(st.optInt("student_id")==uid&&(filterKind==0||KINDS.get(filterKind-1).equals(Ui.s(st,"kind"))))for(JSONObject wk:Ui.list(st.optJSONArray("weeks")))if(wk.optInt("week")==w)weekly=wk;
+                String text="—";boolean demo=false;if(weekly!=null){if(!weekly.isNull("average"))text=Rules.displayScore(weekly.optDouble("average"));else if(weekly.optInt("np_count")>0)text="НП";for(JSONObject detail:Ui.list(weekly.optJSONArray("assessments")))if(detail.optBoolean("is_demo"))demo=true;}android.widget.TextView c=cell(row,text,80,false);c.setContentDescription(Ui.s(student,"full_name")+", "+w+"-апта, "+text);markWeek(c,selectedWeek,false);c.setOnClickListener(v->selectWeek(selectedWeek));
+            }
+            JSONObject summary=null;for(JSONObject v:Ui.list(book.optJSONArray("summaries")))if(v.optInt("student_id")==uid)summary=v;for(String k:keys)cell(row,summary==null||summary.isNull(k)?"—":Rules.displayScore(summary.optDouble(k)),90,false);
+        }
+    }
+    private String serverScore(JSONObject value,String field){return value==null||value.isNull(field)?"—":Rules.displayScore(value.optDouble(field));}
+    private void studentWeeklyTable(LinearLayout page){
+        int uid=host.user.optInt("id");Ui.title(page,"Апталық журнал");
+        LinearLayout frame=Ui.row(page),names=Ui.form(host);names.setPadding(0,0,0,0);frame.addView(names,new LinearLayout.LayoutParams(Ui.dp(host,112),-2));cell(Ui.row(names),"Сабақ түрі",112,true);
+        android.widget.HorizontalScrollView scroll=new android.widget.HorizontalScrollView(host);frame.addView(scroll,new LinearLayout.LayoutParams(0,-2,1));LinearLayout table=Ui.form(host);table.setPadding(0,0,0,0);scroll.addView(table);LinearLayout header=Ui.row(table);
+        for(int week=1;week<=15;week++)weekHeader(header,week,72);cell(header,"1–7 орташа",104,true);cell(header,"8–15 орташа",104,true);
+        scroll.post(()->scroll.scrollTo(Ui.dp(host,72*Math.max(0,filterWeek-2)),0));
+        for(String kind:KINDS){JSONObject category=null;for(JSONObject item:Ui.list(book.optJSONArray("kind_weekly")))if(item.optInt("student_id")==uid&&kind.equals(Ui.s(item,"kind")))category=item;
+            String label="lab".equals(kind)?"Зертхана":Ui.kind(kind);android.widget.TextView name=cell(Ui.row(names),label,112,false);name.setContentDescription("Журнал түрі · "+label);LinearLayout row=Ui.row(table);
+            for(int week=1;week<=15;week++){final int chosenWeek=week;JSONObject value=null;if(category!=null)for(JSONObject item:Ui.list(category.optJSONArray("weeks")))if(item.optInt("week")==week)value=item;
+                String score=serverScore(value,"average");if(value!=null&&value.isNull("average")&&value.optInt("np_count")>0)score="НП";android.widget.TextView grade=cell(row,score,72,false);grade.setContentDescription(label+" · "+week+"-апта · "+score);markWeek(grade,chosenWeek,false);grade.setOnClickListener(view->{filterWeek=chosenWeek;redrawSelection();weekDetails(uid,chosenWeek,kind);});
+            }
+            cell(row,serverScore(category,"period1_average"),104,false);cell(row,serverScore(category,"period2_average"),104,false);
+        }
+        JSONObject summary=null;for(JSONObject item:Ui.list(book.optJSONArray("summaries")))if(item.optInt("student_id")==uid)summary=item;
+        LinearLayout metrics=Ui.card(page);Ui.title(metrics,"Пән қорытындылары");String[] keys={"tk1","rk1","r1","tk2","rk2","r2","exam","final"};String[] labels={"ТК1","РК1","Р1","ТК2","РК2","Р2","Емтихан","Қорытынды"};
+        for(int i=0;i<keys.length;i+=2){LinearLayout row=Ui.row(metrics);for(int n=i;n<Math.min(i+2,keys.length);n++){android.widget.TextView value=Ui.text(row,labels[n]+"\n"+serverScore(summary,keys[n]));value.setTextSize(17);value.setTextColor(host.getColor(R.color.ink));value.setContentDescription(labels[n]+" · "+serverScore(summary,keys[n]));}}
+    }
+    private void weekDetails(int uid,int week){weekDetails(uid,week,null);}
+    private void weekDetails(int uid,int week,String selectedKind){
+        LinearLayout form=Ui.form(host);final AlertDialog[] dialog={null};boolean found=false;
+        for(JSONObject a:Ui.list(book.optJSONArray("assessments"))){if(a.optInt("week")!=week||(selectedKind!=null&&!selectedKind.equals(Ui.s(a,"kind"))))continue;found=true;String value=grade(a.optInt("id"),uid);boolean demo=false;for(JSONObject e:Ui.list(book.optJSONArray("entries")))if(e.optInt("assessment_id")==a.optInt("id")&&e.optInt("student_id")==uid)demo=e.optBoolean("is_demo")||e.optInt("is_demo")==1;Ui.title(form,Ui.s(a,"title"));Ui.text(form,Ui.kind(Ui.s(a,"kind"))+" · "+(value.isEmpty()?"Баға жоқ":value.replace("NP","НП")));
+            if(host.staff()){EditText input=Ui.field(form,"Баға: 0–100 / НП / бос",value,false);input.setContentDescription(Ui.s(a,"title")+" · Баға");Ui.secondary(form,"Осы студенттің өзгерісін қарау",()->{String next=value(input);if(!Rules.validGrade(next)){Ui.error(input,"0–100, НП немесе бос");return;}transition(()->{chooseAssessment(a);values.put(uid,next);editorOpen=true;dialog[0].dismiss();journal();previewGrades();});}).setContentDescription(Ui.s(a,"title")+" · Өзгерісті қарау");Ui.secondary(form,"Топ бағаларын өңдеу",()->transition(()->{chooseAssessment(a);editorOpen=true;dialog[0].dismiss();journal();}));}
+        }
+        if(!found)Ui.text(form,"Осы аптада бағалау жоқ.");dialog[0]=new AlertDialog.Builder(host).setTitle(week+"-апта · жұмыстар").setView(Ui.scroll(form)).setPositiveButton("Жабу",null).create();dialog[0].show();
+    }
+    private void editComponents(JSONObject student){int uid=student.optInt("id");JSONObject current=null;for(JSONObject item:Ui.list(book.optJSONArray("summaries")))if(item.optInt("student_id")==uid)current=item;final JSONObject before=current;LinearLayout form=Ui.form(host);Ui.text(form,"РК және емтихан · бос мән жоқ баға ретінде сақталады. Рейтинг ережесі расталмайынша қорытынды есептелмейді.");String[] keys={"rk1","rk2","exam"};String[] names={"РК1","РК2","Емтихан"};EditText[] inputs=new EditText[3];for(int i=0;i<3;i++)inputs[i]=Ui.field(form,names[i],before==null?"":Ui.s(before,keys[i]),false);final AlertDialog[] dialog={null};dialog[0]=Ui.dialog(host,Ui.s(student,"full_name"),form,"Өзгерістерді қарау",()->{JSONObject body=Ui.j("subject_id",subjectId,"group_id",groupId,"student_id",uid,"version",before==null?0:before.optInt("component_version"));StringBuilder changes=new StringBuilder();for(int i=0;i<3;i++){String value=value(inputs[i]);if(!Rules.validGrade(value)||"NP".equals(Rules.canonicalGrade(value))){Ui.error(inputs[i],"0–100 немесе бос");return;}String old=before==null?"":Ui.s(before,keys[i]);String next=Rules.canonicalGrade(value);try{body.put(keys[i],next==null?JSONObject.NULL:Integer.parseInt(next));}catch(Exception error){throw new IllegalArgumentException(error);}if(!old.equals(value))changes.append(names[i]).append(": ").append(old.isEmpty()?"Бос":old).append(" → ").append(value.isEmpty()?"Бос":value).append("\n");}if(changes.length()==0){host.message("Өзгерістер жоқ");return;}host.confirm("Өзгерген ұяшықтар",changes.toString(),()->host.run(()->host.api.object("/gradebook/components","PUT",body),result->{dialog[0].dismiss();clearBook();journal();}));});}
+    private void previewGrades(){if(!hasDraft()){host.message("Өзгерістер жоқ");return;}LinearLayout form=Ui.form(host);for(JSONObject student:Ui.list(book.optJSONArray("students"))){int uid=student.optInt("id");String next=values.getOrDefault(uid,"");if(!Rules.validGrade(next)){host.message("Баға 0–100 немесе НП болуы керек");return;}String before=original.getOrDefault(uid,"");if(!next.equals(before))Ui.text(form,Ui.s(student,"full_name")+": "+(before.isEmpty()?"Бос":before)+" → "+(next.isEmpty()?"Бос":next));}final AlertDialog[] dialog={null};dialog[0]=Ui.dialog(host,"Өзгерген ұяшықтар",form,"Сақтауды растау",()->{dialog[0].dismiss();saveGrades();});}
     private String grade(int aid,int uid) {for(JSONObject e:Ui.list(book.optJSONArray("entries")))if(e.optInt("assessment_id")==aid&&e.optInt("student_id")==uid)return Ui.s(e,"value");return "";}
-    private String average(int uid) {for(JSONObject a:Ui.list(book.optJSONArray("averages")))if(a.optInt("student_id")==uid)return a.isNull("average")?"—":String.format(Locale.getDefault(),"%.1f",a.optDouble("average"));return "—";}
+    private String average(int uid) {for(JSONObject a:Ui.list(book.optJSONArray("averages")))if(a.optInt("student_id")==uid)return a.isNull("average")?"—":Rules.displayScore(a.optDouble("average"));return "—";}
     private void chooseAssessment(JSONObject a) {assessmentId=a.optInt("id");version=a.optInt("version",1);values.clear();for(JSONObject s:Ui.list(book.optJSONArray("students")))values.put(s.optInt("id"),grade(assessmentId,s.optInt("id")));original.clear();original.putAll(values);conflict=false;bulk="";}
     private void saveGrades(){
         if(host.busy()||!host.staff())return;
@@ -156,12 +239,12 @@ public final class AcademicScreens {
         host.run(()->{try{return host.api.object("/assessments/"+aid+"/grades","PUT",body);}catch(Api.Error e){if(e.status==409)return Ui.j("conflict",true);throw e;}},result->{
             if(result.optBoolean("conflict")){conflict=true;journal();return;}
             version=result.optInt("version",version+1);original.clear();original.putAll(sent);host.message("Топ бағалары сақталды");
-            host.run(()->host.api.object("/gradebook?subject_id="+subjectId+"&group_id="+groupId,"GET",null),data->{book=data;journal();});
+            host.run(()->host.api.object("/gradebook?subject_id="+subjectId+"&group_id="+groupId+filterQuery(),"GET",null),data->{book=data;journal();});
         });
     }
     private void reviewConflict(){
         if(host.busy())return;
-        host.run(()->host.api.object("/gradebook?subject_id="+subjectId+"&group_id="+groupId,"GET",null),fresh->{
+        host.run(()->host.api.object("/gradebook?subject_id="+subjectId+"&group_id="+groupId+filterQuery(),"GET",null),fresh->{
             JSONObject assessment=null;for(JSONObject a:Ui.list(fresh.optJSONArray("assessments")))if(a.optInt("id")==assessmentId)assessment=a;
             if(assessment==null){host.message("Бағалау жойылған. Енгізілген мәндер сақталды; оларды көшіріп, журналды жаңартыңыз.");return;}
             int nextVersion=assessment.optInt("version");LinearLayout form=Ui.form(host);
@@ -170,11 +253,17 @@ public final class AcademicScreens {
         });
     }
     private void createAssessment(){
-        LinearLayout form=Ui.form(host);EditText title=Ui.field(form,"Бағалау атауы","",false);EditText date=dateField(form,"Күні",Ui.today());EditText week=Ui.field(form,"Оқу аптасы (1–15)","1",false);final String[] kind={"lab"};kindChoice(form,kind);
-        final AlertDialog[] dialog={null};dialog[0]=Ui.dialog(host,"Жаңа бағалау",form,"Қосу",()->{
-            if(host.busy())return;if(value(title).isEmpty()){Ui.error(title,"Атауын енгізіңіз");return;}if(!Rules.validDate(value(date))){Ui.error(date,"Күнді тексеріңіз");return;}if(integer(week)<1||integer(week)>15){Ui.error(week,"1–15");return;}
-            JSONObject body=Ui.j("subject_id",subjectId,"group_id",groupId,"title",value(title),"date",value(date),"week",integer(week),"kind",kind[0]);
-            host.run(()->host.api.object("/assessments","POST",body),r->{dialog[0].dismiss();clearBook();journal();});
+        host.run(()->host.api.allMaterials(),result->{
+            if(result.offline){host.message("Бағалау үшін серверге қосылыңыз.");return;}
+            List<JSONObject> tasks=new ArrayList<>();List<String> labels=new ArrayList<>();
+            for(JSONObject m:Ui.list(result.rows))if(m.optInt("subject_id")==subjectId&&Arrays.asList("lecture","lab","sro").contains(Ui.s(m,"kind"))&&(Ui.intList(m.optJSONArray("group_ids")).isEmpty()||Ui.intList(m.optJSONArray("group_ids")).contains(groupId))){tasks.add(m);labels.add(Ui.s(m,"title")+" · "+Ui.kind(Ui.s(m,"kind")));}
+            if(tasks.isEmpty()){host.message("Бұл пән мен топқа дәріс материалы, зертхана немесе СРО тапсырмасын қосыңыз.");return;}
+            LinearLayout form=Ui.form(host);android.widget.Spinner task=Ui.spinner(form,"Дәріс / тапсырма",labels,0,null);List<String> weeks=new ArrayList<>();for(int w=1;w<=15;w++)weeks.add(w+"-апта");android.widget.Spinner assessmentWeek=Ui.spinner(form,"Апта (жалпы материал үшін)",weeks,Math.max(0,filterWeek-1),null);Ui.text(form,"Материалда апта көрсетілсе, сол апта қолданылады.");EditText date=dateField(form,"Күні",Ui.today());
+            final AlertDialog[] dialog={null};dialog[0]=Ui.dialog(host,"Тапсырманы бағалау",form,"Қосу",()->{
+                if(host.busy())return;if(!Rules.validDate(value(date))){Ui.error(date,"Күнді тексеріңіз");return;}
+                JSONObject body=Ui.j("material_id",tasks.get(task.getSelectedItemPosition()).optInt("id"),"group_id",groupId,"date",value(date),"week",assessmentWeek.getSelectedItemPosition()+1);
+                host.run(()->host.api.object("/assessments","POST",body),r->{dialog[0].dismiss();clearBook();journal();});
+            });
         });
     }
     private void kindChoice(LinearLayout form,String[] kind){List<String> labels=new ArrayList<>();for(String k:KINDS)labels.add(Ui.kind(k));Ui.spinner(form,"Сабақ түрі",labels,Math.max(0,KINDS.indexOf(kind[0])),i->kind[0]=KINDS.get(i));}
@@ -295,16 +384,40 @@ public final class AcademicScreens {
     private void lessonEditor(JSONObject lesson,JSONArray users){
         List<JSONObject> subjects=Ui.list(host.subjects);if(subjects.isEmpty()){host.message("Алдымен пән қосыңыз.");return;}
         LinearLayout form=Ui.form(host);int[] sid={lesson==null?first(subjects):lesson.optInt("subject_id")};int[] gid={lesson==null?0:lesson.optInt("group_id")};int[] tid={lesson==null?0:lesson.optInt("teacher_id")};
+        String[] kind={lesson==null?"lecture":Ui.s(lesson,"kind")};List<String> scheduleKinds=new ArrayList<>(Arrays.asList("lecture","lab","sro","exam"));if(!scheduleKinds.contains(kind[0]))scheduleKinds.add(kind[0]);
+        java.util.LinkedHashSet<Integer> lectureGroups=new java.util.LinkedHashSet<>(lesson==null?new ArrayList<>():Ui.intList(lesson.optJSONArray("group_ids")));
+        if(lectureGroups.isEmpty()&&gid[0]!=0)lectureGroups.add(gid[0]);
         LinearLayout scoped=Ui.form(host);
-        Runnable scope=()->{scoped.removeAllViews();JSONObject s=host.subject(sid[0]);List<JSONObject> gs=groupsFor(s);List<JSONObject> ts=new ArrayList<>();List<Integer> ids=Ui.intList(s==null?new JSONArray():s.optJSONArray("teacher_ids"));for(JSONObject u:Ui.list(users))if(ids.contains(u.optInt("id"))&&"teacher".equals(Ui.s(u,"role"))&&u.optBoolean("active")&&u.optBoolean("approved"))ts.add(u);boolean gOk=false,tOk=false;for(JSONObject g:gs)if(g.optInt("id")==gid[0])gOk=true;for(JSONObject t:ts)if(t.optInt("id")==tid[0])tOk=true;if(!gOk)gid[0]=first(gs);if(!tOk)tid[0]=first(ts);choice(scoped,"Топ",gs,gid[0],id->gid[0]=id);choice(scoped,"Оқытушы",ts,tid[0],id->tid[0]=id);};
-        choice(form,"Пән",subjects,sid[0],id->{sid[0]=id;gid[0]=tid[0]=0;scope.run();});form.addView(scoped);scope.run();
+        Runnable scope=()->{
+            scoped.removeAllViews();JSONObject subject=host.subject(sid[0]);List<JSONObject> gs=groupsFor(subject);List<JSONObject> ts=new ArrayList<>();
+            List<Integer> teachers=Ui.intList(subject==null?new JSONArray():subject.optJSONArray("teacher_ids"));
+            for(JSONObject user:Ui.list(users))if(teachers.contains(user.optInt("id"))&&"teacher".equals(Ui.s(user,"role"))&&user.optBoolean("active")&&user.optBoolean("approved"))ts.add(user);
+            List<Integer> allowedGroups=new ArrayList<>();for(JSONObject group:gs)allowedGroups.add(group.optInt("id"));
+            if(!allowedGroups.contains(gid[0]))gid[0]=first(gs);
+            boolean teacherFound=false;for(JSONObject teacher:ts)if(teacher.optInt("id")==tid[0])teacherFound=true;if(!teacherFound)tid[0]=first(ts);
+            lectureGroups.retainAll(allowedGroups);if(lectureGroups.isEmpty()&&gid[0]!=0)lectureGroups.add(gid[0]);
+            if("lecture".equals(kind[0])){
+                Ui.title(scoped,"Дәріске қатысатын топтар");Ui.text(scoped,"Бір дәріс бірнеше топқа ортақ болуы мүмкін. Кемінде бір топ таңдаңыз.");
+                for(JSONObject group:gs){int id=group.optInt("id");android.widget.CheckBox box=Ui.check(scoped,Ui.s(group,"name"),lectureGroups.contains(id));box.setContentDescription("Дәріс тобы · "+Ui.s(group,"name"));box.setOnCheckedChangeListener((view,checked)->{if(checked)lectureGroups.add(id);else lectureGroups.remove(id);});}
+                if(gs.isEmpty())Ui.text(scoped,"Пәнге тіркелген топ жоқ.");
+            }else choice(scoped,"Топ / ішкі топ",gs,gid[0],id->gid[0]=id);
+            choice(scoped,"Оқытушы",ts,tid[0],id->tid[0]=id);
+        };
+        choice(form,"Пән",subjects,sid[0],id->{sid[0]=id;gid[0]=tid[0]=0;lectureGroups.clear();scope.run();});
+        List<String> kindLabels=new ArrayList<>();for(String value:scheduleKinds)kindLabels.add("exam".equals(value)?"Емтихан":Ui.kind(value));
+        Ui.spinner(form,"Сабақ түрі",kindLabels,Math.max(0,scheduleKinds.indexOf(kind[0])),i->{kind[0]=scheduleKinds.get(i);scope.run();});
+        form.addView(scoped);scope.run();
         EditText date=dateField(form,"Күні",lesson==null?selectedDay.toString():Ui.s(lesson,"date"));
-        EditText start=timeField(form,"Басталуы",lesson==null?"09:00":Ui.s(lesson,"start_time"));EditText end=timeField(form,"Аяқталуы",lesson==null?"09:50":Ui.s(lesson,"end_time"));EditText room=Ui.field(form,"Аудитория / онлайн бөлме",lesson==null?"":Ui.s(lesson,"room"),false);EditText week=Ui.field(form,"Оқу аптасы (1–15)",lesson==null?"1":String.valueOf(lesson.optInt("week")),false);String[] kind={lesson==null?"lecture":Ui.s(lesson,"kind")};kindChoice(form,kind);
+        EditText start=timeField(form,"Басталуы",lesson==null?"09:00":Ui.s(lesson,"start_time"));EditText end=timeField(form,"Аяқталуы",lesson==null?"09:50":Ui.s(lesson,"end_time"));EditText room=Ui.field(form,"Аудитория / онлайн бөлме",lesson==null?"":Ui.s(lesson,"room"),false);EditText week=Ui.field(form,"Оқу аптасы (1–15)",lesson==null?"1":String.valueOf(lesson.optInt("week")),false);
         EditText repeat=lesson==null?Ui.field(form,"Қатарынан неше апта? (1–15)","1",false):null;
         Ui.text(form,lesson==null?"Апта сайын осы күн мен уақытта. Соңғы оқу аптасы 15-тен аспайды.":"Өзгеріс тек осы күнгі сабаққа қолданылады.");
         Ui.text(form,"Оқытушы, топ немесе аудитория бос болмаса, сервер сақтауды тоқтатады.");
         final AlertDialog[] dialog={null};dialog[0]=Ui.dialog(host,lesson==null?"Жаңа сабақ":"Сабақты өңдеу",form,"Сақтау",()->{
             if(host.busy())return;
+            List<Integer> allowed=new ArrayList<>();for(JSONObject group:groupsFor(host.subject(sid[0])))allowed.add(group.optInt("id"));
+            List<Integer> selectedGroups;
+            try{selectedGroups=Rules.scheduleGroups(kind[0],"lecture".equals(kind[0])?new ArrayList<>(lectureGroups):Arrays.asList(gid[0]),allowed);}catch(IllegalArgumentException error){host.message("Пәнге тіркелген топты таңдаңыз. Зертхана / СРО тек бір топпен өтеді.");return;}
+            gid[0]=selectedGroups.get(0);
             if(sid[0]==0||gid[0]==0||tid[0]==0){host.message("Пәнге тіркелген топ пен оқытушы қажет.");return;}
             if(!Rules.validDate(value(date))){Ui.error(date,"Күнді тексеріңіз");return;}
             String clock="(?:[01][0-9]|2[0-3]):[0-5][0-9]";
@@ -312,6 +425,7 @@ public final class AcademicScreens {
             if(value(room).isEmpty()){Ui.error(room,"Аудиторияны енгізіңіз");return;}int w=integer(week),r=repeat==null?1:integer(repeat);if(w<1||w>15){Ui.error(week,"1–15");return;}if(r<1||r>15||w+r-1>15){Ui.error(repeat,"Соңғы апта 15-тен аспауы керек");return;}
             JSONObject body=Ui.j("subject_id",sid[0],"group_id",gid[0],"teacher_id",tid[0],"date",value(date),"start_time",value(start),"end_time",value(end),"room",value(room),"kind",kind[0],"week",w);
             if(lesson==null)body=Ui.j("subject_id",sid[0],"group_id",gid[0],"teacher_id",tid[0],"date",value(date),"start_time",value(start),"end_time",value(end),"room",value(room),"kind",kind[0],"week",w,"repeat_weeks",r);
+            try{body.put("group_ids",new JSONArray(selectedGroups));}catch(org.json.JSONException error){throw new IllegalArgumentException(error);}
             JSONObject payload=body;String path=lesson==null?"/schedule":"/schedule/"+lesson.optInt("id");String method=lesson==null?"POST":"PATCH";
             host.run(()->host.api.request(path,method,payload,true),result->{dialog[0].dismiss();selectedDay=LocalDate.parse(value(date));schedule();});
         });
