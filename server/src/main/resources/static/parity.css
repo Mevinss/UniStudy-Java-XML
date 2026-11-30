@@ -77,3 +77,37 @@ details>summary::-webkit-details-marker{display:none}
 details[open]>summary{font-weight:700}
 details>form{padding:0 16px 16px}
 .card>details.profile-edit>form.card{box-shadow:none;background:transparent;padding:0}
+/* material cards */
+.material{display:grid;gap:6px}
+.material h3{font-size:19px;line-height:1.3}
+.library-actions{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.library-actions button{width:100%}
+.material>.answers{width:100%}
+.library-search-row{display:grid;grid-template-columns:1fr auto;gap:6px;align-items:end}
+.file-symbol{display:none}
+/* calendar */
+.cal-nav{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;margin:8px 0}
+.cal-nav button{width:100%}
+.calendar{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;row-gap:4px}
+.calendar .weekday{text-align:center;font-size:14px;color:var(--muted);padding:8px 0}
+.calendar button{min-height:46px;padding:0;border:0;border-radius:16px;background:transparent;color:var(--ink);font-size:18px;position:relative}
+.calendar button.haslesson{background:#e9edf9}
+.calendar button.haslesson::after{content:"";position:absolute;left:50%;bottom:6px;width:5px;height:5px;margin-left:-2.5px;border-radius:50%;background:var(--ink)}
+.calendar button.active{background:#3a4e99;color:#fff}
+.calendar button.active::after{background:#fff}
+.calendar button.today:not(.active){outline:2px solid var(--accent);outline-offset:-2px}
+.lesson{background:#fff;border-radius:20px}
+.empty{border:0;background:transparent;padding:4px 0;text-align:left;color:var(--muted)}
+/* journal tables: light, like the native roster */
+table.journal{border-collapse:collapse;background:#fff;color:var(--ink)}
+table.journal th,table.journal thead th{background:#fff;color:var(--ink);font-weight:700;border:0;border-bottom:1px solid #e7e8f0}
+table.journal td,table.journal tbody th{background:#fff;color:#3a4a66;border:0;border-bottom:1px solid #f0f1f6;font-weight:400}
+table.journal thead th.selected,table.journal td.selected,table.journal .selected{background:#edf2f8;color:var(--ink)}
+.journal-scroll{border:0;border-radius:14px;background:#fff}
+.tabs{background:#eff3f9;border-radius:14px;padding:4px}
+.tabs button{background:transparent;color:var(--ink);border-radius:10px}
+.tabs button.active{background:var(--ink);color:#fff}
+table.journal thead th,table.journal thead th *{background:#fff!important;color:var(--ink)!important}
+table.journal thead th.selected-week,table.journal td.selected-week,table.journal .selected-week{background:#edf2f8!important;color:var(--ink)!important}
+table.journal tbody th,table.journal tbody td{background:#fff;color:#3a4a66}
+table.journal tbody .selected-week,table.journal tbody td[class*="selected"]{background:#edf2f8!important}
