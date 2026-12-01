@@ -1,96 +1,251 @@
 # UniStudy — архитектура және жұмыс принципі
 
-UniStudy — Kazakh тіліндегі оқу платформасы: студент, оқытушы және әкімші үшін бір **Java сервері**, оған қосылатын **Android қолданбасы** (Java + XML) және сол сервердің ішіне орнатылған **веб-нұсқа**. Үшеуі де бір ғана базаны қолданады: браузерде немесе APK-да жасалған аккаунт, жүктелген файл, қойылған баға — бәрі бір серверде сақталады.
+![Java](https://img.shields.io/badge/Java-17%2B-orange) ![Spring Boot](https://img.shields.io/badge/Spring%20Boot-3.5.8-6DB33F) ![SQLite](https://img.shields.io/badge/SQLite-3-003B57) ![Android](https://img.shields.io/badge/Android-Java%20%2B%20XML-3DDC84) ![Web](https://img.shields.io/badge/Web-vanilla%20JS-F7DF1E) ![Hosting](https://img.shields.io/badge/HTTPS-Tailscale%20Funnel-4B8BBE)
 
-> Скриншоттар — жасанды демо-деректермен (`demo-admin`, `demo-teacher`, `demo-student`). Нақты студенттердің деректері репозиторийде жоқ.
+UniStudy — студент, оқытушы және әкімшіге арналған оқу платформасы. **Бір Java сервері**, **бір SQLite базасы** және одан дерек алатын **екі клиент**: Android қолданбасы (Java + XML) мен сол сервердің ішінен берілетін **веб-нұсқа**. Браузерде, iPhone-да немесе APK-да жасалған аккаунт, жүктелген файл, жіберілген жауап және қойылған баға — бәрі бір серверде сақталады және басқа клиентте бірден көрінеді.
 
-## 1. Жалпы сызба
+> Скриншоттар жасанды демо-деректермен түсірілген (`demo-admin`, `demo-teacher`, `demo-student`). Нақты студенттердің деректері репозиторийде жоқ.
+
+## Мазмұны
+
+1. [Қысқаша: негізгі шешімдер](#1-қысқаша-негізгі-шешімдер)
+2. [Жүйе контексі және компоненттер](#2-жүйе-контексі-және-компоненттер)
+3. [Сервер: модульдер мен қабаттар](#3-сервер-модульдер-мен-қабаттар)
+4. [Деректер моделі](#4-деректер-моделі)
+5. [Негізгі сценарийлер (sequence)](#5-негізгі-сценарийлер-sequence)
+6. [Аутентификация және қауіпсіздік](#6-аутентификация-және-қауіпсіздік)
+7. [Файлдар](#7-файлдар)
+8. [Бағалау: баллдар қалай есептеледі](#8-бағалау-баллдар-қалай-есептеледі)
+9. [Клиенттер: Android және веб](#9-клиенттер-android-және-веб)
+10. [Қолданбаны экран бойынша шолу](#10-қолданбаны-экран-бойынша-шолу)
+11. [Орналастыру және пайдалану](#11-орналастыру-және-пайдалану)
+12. [Тестілеу](#12-тестілеу)
+13. [Шектеулер мен даму бағыты](#13-шектеулер-мен-даму-бағыты)
+14. [Репозиторий құрылымы](#14-репозиторий-құрылымы)
+
+---
+
+## 1. Қысқаша: негізгі шешімдер
+
+| Шешім | Неге |
+|---|---|
+| **Бір сервер — бір дерек көзі.** Android да, веб те бір REST API-ге (`/api`) қосылады. | Екі клиенттің деректері ешқашан алшақтамайды; бір рет жазылған логика (құқықтар, мерзім, баға) екі жерде де бірдей жұмыс істейді. |
+| **Веб сервердің ішінде.** Статикалық файлдар Spring Boot jar-ының ішінде (`static/`). | Бөлек хостинг, CORS және екінші деплой қажет емес; веб `fetch('/api/...')` қатысты жолмен жұмыс істейді. |
+| **Барлық құқық сервер жағында.** Клиенттегі жасырылған түйме қауіпсіздік болып есептелмейді. | Клиентті айналып өтуге болмайды; рөлді, иелікті және мерзімді сервер тексереді. |
+| **SQLite + файлдық қойма.** Дерек — бір `.db` файл, файлдар — SHA-256 атаулы. | Орнату мен резервтеу қарапайым; бір университеттік топ көлемі үшін жеткілікті. |
+| **Токендер — тек хэшпен.** Базада шикі токен жоқ. | База ағып кетсе де сессияны ұрлауға болмайды. |
+| **Баллдар серверде есептеледі.** | Android мен веб әрқашан бірдей нәтиже көрсетеді; формула бір жерде. |
+| **Тұрақты тегін HTTPS — Tailscale Funnel.** | Серверге кез келген желіден (iPhone, ноутбук, APK) бірдей мекенжаймен кіруге болады. |
+
+## 2. Жүйе контексті және компоненттер
 
 ```mermaid
 flowchart LR
-  subgraph Clients[Клиенттер]
-    A[Android APK<br/>Java + XML, OkHttp]
-    W[Веб: браузер<br/>HTML/CSS/JS, iPhone / ноутбук]
+  subgraph Users["Пайдаланушылар"]
+    S([Студент])
+    T([Оқытушы])
+    A([Әкімші])
   end
-  A -- HTTPS + JSON /api --> F
-  W -- HTTPS + JSON /api --> F
-  F[Tailscale Funnel<br/>https://desktop-pi67gp5.tailc1ea73.ts.net] --> S
-  subgraph PC[Компьютер / сервер]
-    S[Spring Boot 3.5<br/>REST API + статикалық веб]
-    DB[(SQLite<br/>unistudy.db)]
-    FS[(storage/files<br/>SHA-256 атаулы файлдар)]
-    S --> DB
-    S --> FS
+  subgraph Clients["Клиенттер"]
+    APK["Android APK<br/>Java + XML · OkHttp"]
+    WEB["Веб-клиент<br/>HTML · CSS · JS"]
+  end
+  S --> APK & WEB
+  T --> APK & WEB
+  A --> APK & WEB
+  APK -- "HTTPS · JSON /api" --> FUN
+  WEB -- "HTTPS · JSON /api" --> FUN
+  FUN["Tailscale Funnel<br/>TLS · тұрақты мекенжай"] --> API
+  subgraph Host["Сервер компьютері"]
+    API["Spring Boot 3.5<br/>REST API + статикалық веб"]
+    DB[("SQLite<br/>unistudy.db")]
+    FS[("Файлдар<br/>storage/files/‹sha256›")]
+    API --> DB
+    API --> FS
   end
 ```
 
-Бір сервер процесі екі жұмыс істейді:
+Бір процесс екі рөл атқарады: `/api/**` — JSON API, `/` және `/app.js`, `/app.css`, `/parity.css` — веб-клиент. Сондықтан барлық клиент **бір мекенжайға** қосылады: `https://desktop-pi67gp5.tailc1ea73.ts.net`.
 
-1. `/api/**` — REST API (JSON).
-2. `/` және `/app.js`, `/app.css`, `/parity.css` — веб-клиент (статикалық файлдар, jar ішінде `BOOT-INF/classes/static`).
+| Клиент | Мекенжай | Дерек көзі |
+|---|---|---|
+| Android APK | әдепкі — жоғарыдағы HTTPS-мекенжай (`Api.defaultEndpoint()`); «Сервер баптауы» арқылы ауыстырылады | ортақ сервер |
+| iPhone / ноутбук браузері | сол HTTPS-мекенжай | ортақ сервер |
+| Android эмуляторы | `http://10.0.2.2:8000` | жергілікті сервер |
 
-Сондықтан веб пен APK **бір мекенжайға** (`https://…ts.net`) қосылады, CORS қажет емес, ал веб `fetch('/api/...')` қатысты жолмен жұмыс істейді.
+## 3. Сервер: модульдер мен қабаттар
 
-## 2. Технологиялар
+```mermaid
+flowchart TB
+  REQ["HTTP сұрауы"] --> WH["WebHeaders<br/>CSP · nosniff · no-store"]
+  WH --> CTRL
+  subgraph CTRL["Контроллерлер (@RestController, /api)"]
+    AU["Auth"]
+    AC["Academy"]
+    FA["FilesApi"]
+    GB["Gradebook"]
+    SC["Schedule"]
+  end
+  CTRL --> VAL["Input · ApiError<br/>валидация, қате форматы"]
+  CTRL --> DOM["Домен ережелері<br/>GradeCalculation · GradeMerge57<br/>SubmissionDeadline"]
+  CTRL --> ST["Store<br/>SQL · ағымдағы пайдаланушы · құқықтар"]
+  FA --> BL["Blobs<br/>файл жүктеу/жою"]
+  ST --> DB[("SQLite")]
+  BL --> FS[("Файл қоймасы")]
+```
 
-| Қабат | Технология |
+| Файл (`server/src/main/java/kz/unistudy/`) | Міндеті |
 |---|---|
-| Сервер | Java 17+/21, Spring Boot 3.5.8 (`spring-boot-starter-web`, `-jdbc`), Gradle |
-| База | SQLite (`org.xerial:sqlite-jdbc`), HikariCP, схема `schema.sql` + миграциялар |
-| Құпиясөз | Argon2 (`spring-security-crypto`) |
-| Android | Java, XML layout/drawable, `OkHttp 4.12`, `osmdroid` (карта), `androidx.core` |
-| Веб | таза JavaScript (фреймворксіз), CSS, Leaflet (карта) |
-| Желіге шығару | Tailscale Funnel (тегін, тұрақты HTTPS-мекенжай) |
+| `Application` | Spring Boot бастапқы нүктесі |
+| `Auth` | кіру, жаңарту, шығу, тіркелу, құпиясөз, әкімші пайдаланушы басқаруы |
+| `Academy` | топтар, пәндер, материалдар мен тапсырмалар (CRUD) |
+| `FilesApi`, `Blobs` | материал мен студент жұмысы файлдары: жүктеу, жүктеп алу, жою |
+| `Gradebook`, `GradeCalculation`, `GradeMerge57` | апталық журнал, бағалау, қорытынды есептеу |
+| `Schedule` | кесте: күн, топ, аудитория, оқытушы, қақтығыс тексеру |
+| `SubmissionDeadline` | тапсыру мерзімін сервер уақытымен тексеру (`Asia/Qyzylorda`) |
+| `Store` | SQL көмекшілері, ағымдағы пайдаланушы, `staff()/admin()` құқықтары |
+| `WebHeaders` | қауіпсіздік тақырыптары: CSP, `nosniff`, `Referrer-Policy`, API үшін `no-store` |
+| `Input`, `ApiError` | кіріс деректерін валидациялау, қате форматы |
 
-## 3. Сервер (`server/`)
+Қосымша: `Gradebook`-тегі бағаны сақтау нұсқа нөмірімен қорғалған (optimistic locking), ал бірнеше SQL өзгерісі бір транзакцияға біріктіріледі.
 
-`server/src/main/java/kz/unistudy/`:
+## 4. Деректер моделі
 
-| Файл | Міндеті |
-|---|---|
-| `Application.java` | Spring Boot бастапқы нүктесі |
-| `Auth.java` | кіру, тіркелу, токендер, құпиясөз, әкімші пайдаланушы басқаруы |
-| `Academy.java` | топтар, пәндер, материалдар/тапсырмалар (CRUD) |
-| `FilesApi.java` + `Blobs.java` | материал мен студент жұмысының файлдары: жүктеу, жүктеп алу, жою |
-| `Gradebook.java`, `GradeCalculation.java`, `GradeMerge57.java` | апталық журнал, бағалау, қорытынды есептеу |
-| `Schedule.java` | сабақ кестесі (күн, топ, аудитория, оқытушы) |
-| `SubmissionDeadline.java` | тапсыру мерзімін серверлік уақытпен тексеру (`Asia/Qyzylorda`) |
-| `Store.java` | SQL көмекшілері, ағымдағы пайдаланушы, құқықтарды тексеру |
-| `WebHeaders.java` | қауіпсіздік тақырыптары: CSP, `nosniff`, `Referrer-Policy`, API үшін `no-store` |
-| `Input.java`, `ApiError.java` | кіріс деректерін валидациялау, қате форматы |
+```mermaid
+erDiagram
+  GROUPS ||--o{ USERS : "group_id"
+  USERS ||--o{ AUTH_SESSIONS : "user_id"
+  SUBJECTS ||--o{ MATERIALS : "subject_id"
+  MATERIALS ||--o{ ATTACHMENTS : "material_id"
+  MATERIALS ||--o{ SUBMISSIONS : "material_id"
+  USERS ||--o{ SUBMISSIONS : "student_id"
+  SUBMISSIONS ||--o{ SUBMISSION_FILES : "submission_id"
+  SUBJECTS ||--o{ ASSESSMENTS : "subject_id"
+  GROUPS ||--o{ ASSESSMENTS : "group_id"
+  ASSESSMENTS ||--o{ GRADE_ENTRIES : "assessment_id"
+  USERS ||--o{ GRADE_ENTRIES : "student_id"
+  SUBJECTS ||--o{ SCHEDULE : "subject_id"
+  GROUPS ||--o{ SCHEDULE : "group_id"
+  USERS ||--o{ SCHEDULE : "teacher_id"
+  USERS {
+    int id PK
+    string username UK
+    string password_hash
+    string role "student|teacher|admin"
+    bool active
+    bool approved
+    int auth_version
+  }
+  MATERIALS {
+    int id PK
+    string kind "lecture|note|guide|exam|lab|sro"
+    string section "resource|assignment"
+    int week
+    string deadline
+    json group_ids
+    bool published
+  }
+  SUBMISSIONS {
+    int id PK
+    int material_id FK
+    int student_id FK
+    string text
+  }
+  ASSESSMENTS {
+    int id PK
+    int week
+    string kind
+    int version
+  }
+  GRADE_ENTRIES {
+    int assessment_id PK
+    int student_id PK
+    string value "0-100 | NP"
+  }
+```
 
-### 3.1 Деректер базасы
+- `UNIQUE(material_id, student_id)` — бір студентке бір тапсырмаға бір жауап жолы; жаңа жіберу сол жолды жаңартады.
+- Пәннің оқытушылары мен топтары (`subjects.group_ids`, `teacher_ids`) және материалдың топтары — JSON тізімдері.
+- `ON DELETE CASCADE`: материал жойылса, оның файлдары мен жауаптары да жойылады.
+- Қосымша кестелер: `grade_components` (РК1, РК2, емтихан), `grade_audit` (баға өзгерісі тарихы), `grade_merge_archive`, `schema_migrations`.
 
-Негізгі кестелер: `users`, `groups`, `subjects`, `materials`, `attachments`, `submissions`, `submission_files`, `schedule`, `assessments`, `grade_entries`, `grade_components`, `grade_audit`, `auth_sessions`, `schema_migrations`.
+## 5. Негізгі сценарийлер (sequence)
 
-- Пәннің оқытушылары мен топтары, материалдың топтары — `group_ids`/`teacher_ids` тізімдері.
-- Студенттің жұмысы: бір материалға бір студентке бір `submissions` жолы (`UNIQUE(material_id, student_id)`), оның файлдары — `submission_files`.
-- Барлық өзгерістер транзакциямен жүреді; файл жүктеу сәтсіз болса, қосылған жол мен файл бірге қайтарылады.
+### 5.1 Кіру және токенді жаңарту
 
-### 3.2 Рөлдер мен құқықтар
+```mermaid
+sequenceDiagram
+  autonumber
+  participant C as Клиент (APK / браузер)
+  participant A as Auth
+  participant DB as SQLite
+  C->>A: POST /api/auth/login {username, password}
+  A->>DB: пайдаланушыны табу
+  A->>A: Argon2 тексеру · active, approved
+  A->>DB: auth_sessions ← хэштер (access 15 мин, refresh 30 күн)
+  A-->>C: access_token, refresh_token, user
+  Note over C: әр сұрауда: Authorization: Bearer ‹access›
+  C->>A: POST /api/auth/refresh {refresh_token}
+  A->>DB: refresh хэші мен auth_version тексеру
+  A-->>C: жаңа токен жұбы
+```
 
-| Рөл | Не істей алады |
-|---|---|
-| **Студент** | өз пәндерін, материалдарын, тапсырмаларын көреді; жауап мәтінін және файлдарды жібереді (мерзімге дейін); өз бағаларын көреді |
-| **Оқытушы** | өз пәндерінің материалдары мен тапсырмаларын қосады/өзгертеді; студенттердің жұмыстарын көреді; журналға баға қояды |
-| **Әкімші** | аккаунттарды (құру, мақұлдау, құпиясөзді қалпына келтіру), топтарды, пәндерді, сабақ кестесін басқарады |
+### 5.2 Студент жұмыс жібереді, оқытушы көреді және бағалайды
 
-Құқықтар сервер жағында тексеріледі (`Store.user()/staff()/admin()`); клиенттегі жасырылған түймелер қауіпсіздікке жатпайды.
+```mermaid
+sequenceDiagram
+  autonumber
+  actor S as Студент
+  actor T as Оқытушы
+  participant API as Сервер
+  participant FS as Файл қоймасы
+  S->>API: PUT /materials/{id}/submission {text}
+  API->>API: SubmissionDeadline.requireOpen() · құқық
+  API-->>S: submission (upsert)
+  S->>API: POST /submissions/{id}/files (multipart)
+  API->>FS: SHA-256 атымен сақтау
+  API->>API: мерзімді қайта тексеру · updated_at
+  T->>API: GET /materials/{id}/submissions
+  API-->>T: барлық студенттің жұмыстары + файлдар
+  T->>API: POST /gradebook/weekly {subject, group, kind, week}
+  API-->>T: assessment + entries
+  T->>API: PUT /assessments/{id}/grades {version, entries}
+  API-->>T: сақталды (нұсқа артады, grade_audit)
+  S->>API: GET /gradebook
+  API-->>S: өз бағалары + ТК/Р есебі
+```
 
-### 3.3 Аутентификация
+### 5.3 Тіркелу және мақұлдау
 
-1. `POST /api/auth/login` → `access_token` (32 байт кездейсоқ, 15 минут) және `refresh_token` (48 байт, 30 күн).
-2. Базада токендердің **хэштері** (`auth_sessions`) сақталады, шикі токен емес.
-3. `Authorization: Bearer <access_token>` — әр сұрауда. Мерзімі біткенде клиент `POST /api/auth/refresh` шақырады.
-4. Құпиясөзді өзгерткенде `auth_version` артады — барлық ескі сессия жарамсыз болады.
-5. Құпиясөз Argon2-мен хэштеледі; логин қатесінде уақыт айырмашылығы болмауы үшін жалған хэш салыстырылады.
-6. Тіркелу (`POST /api/auth/register`) аккаунтты `approved=false` күйінде жасайды; әкімші `POST /api/admin/users/{id}/approve` жасамайынша кіру мүмкін емес.
+```mermaid
+sequenceDiagram
+  autonumber
+  actor N as Жаңа пайдаланушы
+  actor A as Әкімші
+  participant API as Сервер
+  N->>API: POST /auth/register (approved = false)
+  API-->>N: «Өтінім жіберілді»
+  A->>API: GET /admin/users
+  A->>API: POST /admin/users/{id}/approve
+  N->>API: POST /auth/login ✔
+```
 
-### 3.4 Файлдар
+## 6. Аутентификация және қауіпсіздік
 
-Файлдар дискіде `storage/files/<sha256>` атымен сақталады (`UNISTUDY_STORAGE`), базада тек метадеректер (аты, өлшемі, MIME, кілті). Бір файлға 200 МБ дейін, тек рұқсат етілген кеңейтулер (`Blobs.TYPES`). Жүктеп алу `Authorization` тексерумен жүреді: студент тек өз жұмысының және өз тобына ашық материалдың файлдарын алады.
+- **Құпиясөз** — Argon2 (16 байт тұз, 32 байт хэш, 64 МБ жады, 3 итерация). Қате логинде де хэш салыстырылады (уақыт айырмашылығы болмауы үшін).
+- **Токендер:** `access_token` (32 байт кездейсоқ, 15 минут) және `refresh_token` (48 байт, 30 күн). Базада — тек SHA-256 хэштері (`auth_sessions`).
+- **Сессияны жарамсыз ету:** құпиясөз өзгерсе, `auth_version` артады — бұрынғы сессиялардың бәрі күшін жояды.
+- **Тіркелу** `approved = false` күйінде жасалады; әкімші мақұлдамайынша кіру жоқ.
+- **Құқықтар** әр сұрауда сервер жағында: студент тек өз жұмысы мен өз тобына ашық материалды көреді; оқытушы өз пәнінде жұмыс істейді; әкімші басқарады.
+- **Клиент жағы:** Android-та сессия `SecureStore` арқылы AES/GCM-мен шифрланып сақталады; вебте сессия браузердің `localStorage`-інде.
+- **HTTP тақырыптары** (`WebHeaders`): `Content-Security-Policy` (`style-src 'self'`), `X-Content-Type-Options: nosniff`, `Referrer-Policy`, API үшін `Cache-Control: no-store`.
+- **Құпия деректер** (`private/`, `storage/`, `.env`, `*.db`) `.gitignore`-да, GitHub-қа түспейді.
 
-### 3.5 Бағалау: баллдар қалай есептеледі
+## 7. Файлдар
+
+Файлдар дискіде `storage/files/<sha256>` атымен сақталады (`UNISTUDY_STORAGE`), базада тек метадеректер (аты, өлшемі, MIME, кілті). Бір файл ≤ 200 МБ; тек рұқсат етілген кеңейтулер (`Blobs.TYPES`), MIME кеңейтуге сәйкес тексеріледі. Жүктеп алу рұқсатты тексеріп барып беріледі: студент өз жұмысының және өз тобына ашық материалдың файлдарын ғана алады. Жүктеу кезінде мерзім екі рет тексеріледі, сәтсіз жүктеу транзакциямен қайтарылады (жол да, файл да қалмайды).
+
+## 8. Бағалау: баллдар қалай есептеледі
 
 Есептеу серверде `GradeCalculation.java` ішінде жүреді; Android пен веб дайын нәтижені серверден алады, сондықтан екі клиентте баға бірдей. Параметрлер `server/src/main/resources/grade-policy.properties` файлында:
 
@@ -104,136 +259,232 @@ flowchart LR
 | `weight.admission` / `exam` | 0.6 / 0.4 | қорытындыдағы рұқсат пен емтихан |
 | `threshold.admission` / `exam` | 50 / 50 | қорытынды үшін ең төменгі шек |
 
-Формулалар:
+```mermaid
+flowchart LR
+  G["Сандық бағалар<br/>(НП, бос — есептелмейді)"] --> M["M(дәріс) · M(зертхана) · M(СРО)<br/>кезеңдегі орташа"]
+  M --> TK["ТК = 0.2·дәріс + 0.5·зертхана + 0.3·СРО"]
+  TK --> R["Р = 0.5·ТК + 0.5·РК<br/>(кезең аяқталғанда)"]
+  RK(["РК — оқытушы енгізеді"]) --> R
+  R --> ADM["Рұқсат = 0.5·Р1 + 0.5·Р2"]
+  ADM --> F["Қорытынды = 0.6·Рұқсат + 0.4·Емтихан<br/>шарт: Рұқсат ≥ 50 және Емтихан ≥ 50"]
+  EX(["Емтихан"]) --> F
+```
 
 1. **Апталық орташа** = Σ сандық бағалар / сандық бағалар саны. `НП` (NP) және бос мән орташаға кірмейді, `0` кіреді.
 2. **Түр орташасы** (дәріс, зертхана, СРО): кезеңдегі барлық сандық баға бірдей салмақпен санақталады (апталық орташалардың орташасы емес).
 3. **ТК** = 0.2·M(дәріс) + 0.5·M(зертхана) + 0.3·M(СРО). Үш түрдің бірінде баға болмаса, ТК бос қалады: жетіспейтін түр нөлге айналмайды, салмақ қайта бөлінбейді.
-4. **Р (кезең рейтингі)** = 0.5·ТК + 0.5·РК. РК-ны оқытушы қолмен енгізеді. Р тек кезең аяқталғанда (`completed.weeks` ≥ 7 не 15) шығады.
+4. **Р (кезең рейтингі)** = 0.5·ТК + 0.5·РК. Р тек кезең аяқталғанда (`completed.weeks` ≥ 7 не 15) шығады.
 5. **Рұқсат** = 0.5·Р1 + 0.5·Р2.
-6. **Алдын ала қорытынды** = 0.6·Рұқсат + 0.4·Емтихан, тек Рұқсат ≥ 50 және Емтихан ≥ 50 болғанда. Ресми `final` өрісі бос қалады.
+6. **Алдын ала қорытынды** = 0.6·Рұқсат + 0.4·Емтихан, тек екі шектен өткенде. Ресми `final` өрісі бос қалады.
 7. Көрсетуде екі ондық таңбаға дейін дөңгелектенеді: `Math.round(x·100)/100`.
 
-Мысал: дәріс 90, зертхана 92, СРО 86, РК1 = 90 → ТК1 = 90·0.2 + 92·0.5 + 86·0.3 = **89.8**, Р1 = (89.8 + 90)/2 = **89.9**. Р2 = 80, Емтихан = 70 болса: Рұқсат = (89.9 + 80)/2 = **84.95**, Қорытынды = 84.95·0.6 + 70·0.4 = **78.97**. Жиын `0, 100, НП, бос` → орташа **50**.
+**Мысал.** Дәріс 90, зертхана 92, СРО 86, РК1 = 90 → ТК1 = 90·0.2 + 92·0.5 + 86·0.3 = **89.8**, Р1 = (89.8 + 90)/2 = **89.9**. Р2 = 80, Емтихан = 70 болса: Рұқсат = (89.9 + 80)/2 = **84.95**, Қорытынды = 84.95·0.6 + 70·0.4 = **78.97**. Жиын `0, 100, НП, бос` → орташа **50**.
 
-Бұл — алдын ала модель, университеттің ресми ережесі ретінде расталмаған. Тесттер (`GradeCalculationTest`, `./gradlew test`) НП мен бос мәннің орташаға кірмеуін, жетіспейтін түрдің нөлге айналмауын және аяқталмаған кезеңнің ашық қалуын тексереді. Өзгерістер `grade_audit` кестесінде сақталады, бағаны сақтау нұсқа нөмірімен қорғалған (екі оқытушы бір ұяшықты қатар өзгертсе, ескі нұсқа қабылданбайды).
+> Бұл — алдын ала модель, университеттің ресми ережесі ретінде расталмаған. Тесттер (`GradeCalculationTest`) НП мен бос мәннің орташаға кірмеуін, жетіспейтін түрдің нөлге айналмауын және аяқталмаған кезеңнің ашық қалуын тексереді. Өзгерістер `grade_audit` кестесінде сақталады.
 
-## 4. API қысқаша
+## 9. Клиенттер: Android және веб
 
-| Топ | Жолдар |
+| | Android (`android/`) | Веб (`server/src/main/resources/static/`) |
+|---|---|---|
+| Тіл | Java 17 + XML | таза JavaScript, CSS |
+| Көрініс | `res/layout`, `res/drawable`, `res/values` | `app.js` (DOM), `app.css`, `parity.css` |
+| HTTP | OkHttp 4.12 (`Api`) | `fetch('/api/...')` |
+| Сессия | `SecureStore` (AES/GCM) | `localStorage` |
+| Навигация | төменгі панель + ⋮ мәзірі | төменгі панель + ⋮ мәзірі |
+| Карта | osmdroid (`MapActivity`) | Leaflet |
+
+**Android қолданбасы:** `MainActivity` (кіру, басты бет, кабинет, навигация) · `AcademicScreens` (журнал, кесте) · `ContentScreens` (материалдар, тапсырмалар) · `Ui` (XML-ден карточка, түйме, өріс жасайтын көмекшілер) · `Api` (токенді жаңарту, қателер, сервер мекенжайы) · `SecureStore` · `Rules` (валидация) · `MapActivity`, `LocationAction` (карта, GPS) · `FileViewerActivity` (PDF/мәтін/сурет).
+
+**Веб-клиент:** `route(name)` экранды жасайды → `api('/path')` `Authorization` тақырыбымен сұрау жібереді → жауап DOM-ға салынады; мерзімі біткенде `refresh` автоматты шақырылады.
+
+### Дизайн сәйкестігі (`parity.css`)
+
+Веб-интерфейстің түстері мен пішіндері Android ресурстарынан алынған:
+
+| Элемент | Android | Веб |
+|---|---|---|
+| Негізгі түс | `indigo #243B6B` | `--ink / --teal: #243b6b` |
+| Акцент | `accent #14B8A6` (навигациядағы 3dp сызық) | `.nav button.active::after` |
+| Фон | `canvas #F5F7FC` | `--cream: #f5f7fc` |
+| Карточка | `bg_card`: ақ, радиус 20dp | `.card`: радиус 20px |
+| Hero | градиент `#20375C → #3C598F` | `.hero: linear-gradient` |
+| Түймелер | `bg_primary` r12 / `bg_secondary` `#EFF3F9` r10 | `button` / `button.secondary` |
+| Өріс | `bg_field`: `#FAFAFE`, жиек `#DADCE9`, r14 | `input, select, textarea` |
+
+Салыстыру: Android (сол жақта) және веб (оң жақта) кіру экраны.
+
+<p>
+<img src="screenshots/android-login.png" width="220" alt="Android: кіру">
+&nbsp;&nbsp;
+<img src="screenshots/web/login.png" width="220" alt="Веб: кіру">
+</p>
+
+## 10. Қолданбаны экран бойынша шолу
+
+Төмендегі экрандар веб-нұсқадан (390 px, демо-деректер) алынған; Android-та сол функциялар сол API арқылы жұмыс істейді.
+
+### 10.1 Кіру және тіркелу
+
+<table>
+<tr>
+<td width="230"><img src="screenshots/web/login.png" width="220" alt="Кіру"></td>
+<td><b>Кіру.</b> Логин мен құпиясөз <code>POST /api/auth/login</code> арқылы тексеріледі. Көз белгісі құпиясөзді көрсетеді. «Тіркелу» және «Құпиясөзді қалпына келтіру» түймелері сол экраннан ашылады; құпиясөзді қалпына келтіру үшін әкімші берген код қажет.</td>
+</tr>
+<tr>
+<td width="230"><img src="screenshots/web/register.png" width="220" alt="Тіркелу"></td>
+<td><b>Тіркелу.</b> Аты-жөні, логин, құпиясөз (кемінде 8 таңба, қайталау), рөл (студент/оқытушы) және топ. Өтінім <code>approved = false</code> күйінде сақталады; әкімші мақұлдамайынша кіру мүмкін емес.</td>
+</tr>
+</table>
+
+### 10.2 Студент
+
+<table>
+<tr>
+<td width="230"><img src="screenshots/web/student-home.png" width="220" alt="Студент: басты бет"></td>
+<td><b>Басты бет.</b> Студенттің аты мен тобы, «Сабақ кестесі» түймесі, «Материалдар», «Тапсырмалар» және «Менің бағаларым» жылдам өтулері, төменде өзіне қолжетімді пәндер карточкалары (пән коды, атауы, оқытушысы, «Материалдарға өту»).</td>
+</tr>
+<tr>
+<td><img src="screenshots/web/student-materials.png" width="220" alt="Материалдар"></td>
+<td><b>Материалдар.</b> Іздеу, пән, апта және түр бойынша сүзгі. Тек жарияланған және студенттің тобына ашық материалдар көрінеді. «Ашу» — толық карточка, «Жүктеу» — файлдарды алу.</td>
+</tr>
+<tr>
+<td><img src="screenshots/web/student-tasks.png" width="220" alt="Тапсырмалар"></td>
+<td><b>Тапсырмалар.</b> Зертханалық жұмыстар мен СРО. Әр карточкада орындалу күйі (✓ Тапсырылды, ★ Бағаланды, ◷ Мерзімі өтті) және тапсыру мерзімі көрсетіледі.</td>
+</tr>
+<tr>
+<td><img src="screenshots/web/student-task-detail.png" width="220" alt="Жауап жіберу"></td>
+<td><b>Жауап жіберу.</b> Мәтін және бірнеше файл (әрқайсысы ≤ 200 МБ). Мерзімді сервер сағатымен тексереді (<code>SubmissionDeadline</code>), сондықтан телефон уақытын өзгерту шектеуді айналып өтпейді. Мерзім өткен соң жауап тек оқуға ашық.</td>
+</tr>
+<tr>
+<td><img src="screenshots/web/student-schedule.png" width="220" alt="Күнтізбе"></td>
+<td><b>Күнтізбе.</b> Айлық көрініс; сабағы бар күндер белгіленеді, таңдалған күннің сабақтары (уақыты, пән, түрі, аудитория, оқытушы) астында көрсетіледі. «Бүгін» және ай ауыстыру түймелері бар.</td>
+</tr>
+<tr>
+<td><img src="screenshots/web/student-grades.png" width="220" alt="Менің бағаларым"></td>
+<td><b>Менің бағаларым.</b> Пән бойынша 1–15 апта кестесі (дәріс, СРО, зертхана), ұяшықты басса — сол аптадағы жұмыстар. Астында ТК1, РК1, Р1, ТК2, РК2, Р2, Емтихан, Қорытынды көрсеткіштері. «—» — баға әлі қойылмаған, НП — қатыспады. Есеп формуласы — <a href="#8-бағалау-баллдар-қалай-есептеледі">8-бөлім</a>.</td>
+</tr>
+<tr>
+<td><img src="screenshots/web/student-subjects.png" width="220" alt="Менің пәндерім"></td>
+<td><b>Менің пәндерім.</b> Пән карточкалары: коды, атауы, оқытушысы, материалдар мен тапсырмаларға өту, пәнге байланысты сыртқы сілтемелер.</td>
+</tr>
+<tr>
+<td><img src="screenshots/web/student-profile.png" width="220" alt="Жеке кабинет"></td>
+<td><b>Жеке кабинет.</b> Рөл, аты-жөні, логин және топ; логин мен профильді өзгерту, құпиясөзді ауыстыру (барлық ескі сессия жарамсыз болады); оқу бөлімдеріне жылдам өту; байланыс және мекенжай картасы.</td>
+</tr>
+</table>
+
+### 10.3 Оқытушы
+
+<table>
+<tr>
+<td width="230"><img src="screenshots/web/teacher-home.png" width="220" alt="Оқытушы: басты бет"></td>
+<td><b>Басты бет.</b> Оқытушыға арналған жылдам өтулер: материалдар, тапсырмалар, «Бағалар журналы», «Топтар мен студенттер» және өз пәндері.</td>
+</tr>
+<tr>
+<td><img src="screenshots/web/teacher-tasks.png" width="220" alt="Тапсырмалар және жауаптар саны"></td>
+<td><b>Тапсырмалар тізімі.</b> «+ Тапсырма қосу», сүзгілер және әр тапсырмада <b>«Жауаптарды қарау · N»</b> түймесі — N осы тапсырмаға жіберілген жұмыс саны (<code>GET /api/materials/{id}/submissions</code>). ⋮ мәзірінде өңдеу және жою.</td>
+</tr>
+<tr>
+<td><img src="screenshots/web/teacher-task-detail.png" width="220" alt="Студент жұмыстары"></td>
+<td><b>Студент жұмыстары.</b> «Жіберілген жұмыстар» бөлімі сипаттамадан кейін бірден тұрады: студент аты, жаңарту уақыты, жауап мәтіні және файлдары (алдын ала қарау мен жүктеп алу). Оқытушыға сервер тапсырма бойынша барлық жұмысты қайтарады, студентке — тек өзінікін.</td>
+</tr>
+<tr>
+<td><img src="screenshots/web/teacher-editor.png" width="220" alt="Материал қосу"></td>
+<td><b>Материал қосу.</b> Пән, атау, бөлім (материал/тапсырма), түр, апта, сипаттама, қолжетімді топтар және файлдар (200 МБ дейін). «Студенттерге жариялау» белгісі алынса — материал жоба күйінде қалады және студентке көрінбейді.</td>
+</tr>
+<tr>
+<td><img src="screenshots/web/teacher-grades.png" width="220" alt="Бағалар журналы"></td>
+<td><b>Бағалар журналы.</b> Пән мен топ таңдалады, дәріс/СРО/зертхана ауыстырылады. Кесте — таңдалған топтың барлық студенті мен 1–15 апта. Апта таңдалса, сол аптаға баға қою немесе өзгерту ашылады; бағалау атауы серверде автоматты жасалады. Өзгерген ұяшықтар ғана сақталады (нұсқа тексерумен).</td>
+</tr>
+<tr>
+<td><img src="screenshots/web/teacher-groups.png" width="220" alt="Топтар"></td>
+<td><b>Топтар мен студенттер.</b> Жаңа топ құру, топты пәнге байланыстыру, топтағы студенттер тізімі және студентке дайын аккаунт ашу.</td>
+</tr>
+</table>
+
+### 10.4 Әкімші
+
+<table>
+<tr>
+<td width="230"><img src="screenshots/web/admin-home.png" width="220" alt="Әкімші: басты бет"></td>
+<td><b>Басты бет.</b> «Оқу кеңістігін басқару» блогы: оқытушылар мен студенттер, топтар, пәндер мен оқытушылар, кестені басқару.</td>
+</tr>
+<tr>
+<td><img src="screenshots/web/admin-admin.png" width="220" alt="Аккаунттарды басқару"></td>
+<td><b>Аккаунттарды басқару.</b> Оқытушы/студент/әкімші саны, іздеу және рөл мен топ бойынша сүзгі. «Мақұлдауды күтеді» белгісі бар өтінімдерді әкімші мақұлдайды (<code>POST /api/admin/users/{id}/approve</code>).</td>
+</tr>
+<tr>
+<td><img src="screenshots/web/admin-user-editor.png" width="220" alt="Пайдаланушы"></td>
+<td><b>Пайдаланушы өңдеу.</b> Аты, логин, рөл, топ, белсенділік; құпиясөзді қалпына келтіру коды әкімші арқылы беріледі.</td>
+</tr>
+<tr>
+<td><img src="screenshots/web/admin-subject-editor.png" width="220" alt="Пән"></td>
+<td><b>Пән.</b> Толық атауы, коды, көрсетілетін оқытушы, сипаттама; пәнді жүргізетін оқытушылар мен оқитын топтарды таңдау. Студентке материал өз тобы арқылы ашылады.</td>
+</tr>
+<tr>
+<td><img src="screenshots/web/admin-lesson-editor.png" width="220" alt="Сабақ жоспарлау"></td>
+<td><b>Сабақ жоспарлау.</b> Пән, түр, оқытушы, қатысатын топтар, күн, уақыт және аудитория. Сервер бір уақыттағы оқытушы, топ немесе аудитория қақтығысын тексереді (<code>conflict()</code>); бірнеше топқа ортақ дәріс бір оқиға болып біріктіріледі.</td>
+</tr>
+<tr>
+<td><img src="screenshots/web/admin-schedule.png" width="220" alt="Әкімші кестесі"></td>
+<td><b>Кесте.</b> Әкімші күнтізбеден күнді таңдап, сабақты қосады не өңдейді.</td>
+</tr>
+</table>
+
+## 11. Орналастыру және пайдалану
+
+```mermaid
+flowchart LR
+  P["Телефон / ноутбук"] -- "HTTPS" --> TS["Tailscale Funnel<br/>desktop-pi67gp5.tailc1ea73.ts.net"]
+  TS -- "proxy" --> J["java -jar UniStudy-server.jar<br/>127.0.0.1:8000"]
+  J --> D[("private/unistudy.db")]
+  J --> F[("storage/files")]
+```
+
+| Әрекет | Команда |
 |---|---|
-| Қызмет | `GET /api/health` |
-| Auth | `POST /api/auth/login`, `/refresh`, `/logout`, `/register`, `/password`, `/reset`; `GET /api/auth/me`; `PATCH /api/auth/profile` |
-| Әкімші | `GET/POST /api/admin/users`, `PATCH /api/admin/users/{id}`, `POST …/approve`, `POST …/reset` |
-| Топ/пән | `GET/POST /api/groups`, `GET/POST /api/groups/{id}/students`, `POST /api/groups/{id}/new-student`, `GET/POST /api/subjects`, `PATCH /api/subjects/{id}` |
-| Материал | `GET/POST /api/materials`, `GET/PATCH/DELETE /api/materials/{id}`, `POST /api/materials/{id}/files`, `GET/DELETE /api/files/{id}` |
-| Жұмыстар | `GET /api/materials/{id}/submissions`, `PUT /api/materials/{id}/submission`, `POST /api/submissions/{id}/files`, `GET/DELETE /api/submission-files/{id}` |
-| Журнал | `GET /api/gradebook`, `POST /api/gradebook/weekly`, `POST /api/assessments`, `PUT /api/assessments/{id}/grades`, `PUT /api/gradebook/components` |
-| Кесте | `GET/POST /api/schedule`, `PATCH/DELETE /api/schedule/{id}` |
+| Серверді қосу және интернетке шығару | `.\start-public.ps1` (серверді іске қосып, `tailscale funnel --bg 8000` орындайды) |
+| Тек жергілікті сервер | `.\run-server.ps1` (`UNISTUDY_DB`, `UNISTUDY_STORAGE`, `SERVER_PORT` айнымалылары) |
+| Серверді жинау | `.\build-server.ps1` (тесттермен `bootJar`) |
+| APK жинау | `.\build-apk.ps1` (`:app:assembleDebug`) |
+| Жағдайды тексеру | `GET /api/health` → `{"status":"ok"}` |
 
-## 5. Android қолданбасы (`android/`)
+Бұлтқа орналастыру үшін `Dockerfile` және `render.yaml` дайын (Render, тұрақты диск қажет — ақылы жоспар).
 
-Java + XML. Көрініс — `res/layout`, `res/drawable`, `res/values` (түстер, стильдер); логика — `app/src/main/java/kz/unistudy/app/`:
+## 12. Тестілеу
 
-| Класс | Міндеті |
+- **Сервер (JUnit):** `./gradlew test` — баға есебі (`GradeCalculationTest`), апталық журнал, кесте, тапсыру мерзімі, миграциялар және API тесттері.
+- **Android:** JVM-тесттер (`Rules`, валидация) және Espresso аспаптық тесттер (`androidTest`).
+- Серверді жинағанда тесттер автоматты түрде орындалады (`build-server.ps1`).
+
+## 13. Шектеулер мен даму бағыты
+
+| Шектеу | Салдары / келесі қадам |
 |---|---|
-| `MainActivity` | бір Activity: кіру, басты бет, кабинет, төменгі навигация, мәзір |
-| `AcademicScreens`, `ContentScreens` | журнал/кесте және материал/тапсырма экрандары |
-| `Ui` | XML-ден көріністі жасайтын шағын көмекшілер (карточка, түйме, өріс, бейдж) |
-| `Api` | OkHttp клиент, токенді жаңарту, қате хабарламалары, сервер мекенжайы |
-| `SecureStore` | сессияны шифрланған түрде сақтау |
-| `Rules` | валидация (мысалы, сервер URL тексеру) |
-| `MapActivity`, `LocationAction` | карта (osmdroid) және рұқсатпен GPS |
-| `FileViewerActivity` | жүктелген файлды қарау |
+| Сервер бір компьютерде жұмыс істейді | Компьютер өшсе, қолжетімсіз. Тұрақты хостингке (`Dockerfile`/`render.yaml` дайын) көшу мүмкін. |
+| SQLite — бір жазу процесі | Шағын топ үшін жеткілікті; үлкен жүктемеде PostgreSQL-ға көшу (`docker-compose.yml` үлгісі бар). |
+| Баға моделі — алдын ала | Ресми ереже расталғанда `grade-policy.properties` ішіндегі салмақ пен шектер өзгертіледі. |
+| Веб-клиент фреймворксіз | Қарапайым және тәуелсіз; экран саны өсіп кетсе, компоненттерге бөлу керек. |
+| Файл сканері жоқ | Тек кеңейту мен MIME тексеріледі; антивирус тексерісі қосуға болады. |
 
-Әдепкі сервер мекенжайы — `https://desktop-pi67gp5.tailc1ea73.ts.net` (`Api.defaultEndpoint()`); эмуляторда `http://10.0.2.2:8000`. Мекенжайды кіру экранындағы «Сервер баптауы» арқылы ауыстыруға болады.
+## 14. Репозиторий құрылымы
 
-## 6. Веб-клиент (`server/src/main/resources/static/`)
-
-| Файл | Міндеті |
-|---|---|
-| `index.html` | бос қабық (`#app`), CSS/JS қосу |
-| `app.js` | бүкіл клиент: `auth()`, `shell()`, `route()` және экрандар (`home`, `materials`, `detail`, `schedule`, `gradesPage`, `profile`, `adminPage`, …) |
-| `app.css` | негізгі стильдер |
-| `parity.css` | **Android дизайнымен сәйкестендіру қабаты**: түстер (`#243B6B`, `#14B8A6`), карточка/түйме/өріс радиустары, төменгі навигация, hero, кесте |
-| `vendor/leaflet` | карта |
-
-Жұмыс принципі: `route(name)` экранды жасайды → `api('/path')` `fetch('/api/...')` + `Authorization` тақырыбымен сұрау жібереді → жауап DOM-ға салынады. Сессия браузерде сақталады, мерзімі біткенде `refresh` автоматты шақырылады. Веб-клиент серверден бөлек құпия сақтамайды.
-
-## 7. Бір сервер, үш клиент: деректер ағыны
-
-Мысал — студент жұмыс жібереді, оқытушы көреді:
-
-1. Студент (iPhone браузері **немесе** APK) `PUT /api/materials/{id}/submission` → мәтін `submissions` кестесіне түседі.
-2. Файлдар `POST /api/submissions/{id}/files` → `storage/files/<sha256>` + `submission_files` жолы.
-3. Оқытушы (ноутбук **немесе** APK) `GET /api/materials/{id}/submissions` → сол жұмыстарды көреді. Тапсырмалар тізімінде әр карточкада «Жауаптарды қарау · N» түймесі бар (N — жіберілген жұмыс саны); тапсырма бетінде жұмыстар сипаттамадан кейін бірден көрсетіледі.
-4. Оқытушы журналға баға қояды → студент «Менің бағаларым» бөлімінде көреді.
-
-Аккаунт та солай: кез келген клиентте жасалған тіркелу өтінімі бір `users` кестесіне түседі, әкімші мақұлдағаннан кейін екі клиентте де кіруге болады.
-
-## 8. Іске қосу және орналастыру
-
-- Серверді іске қосу: `run-server.ps1` (немесе `run-server.cmd`), порт 8000, `UNISTUDY_DB` және `UNISTUDY_STORAGE` айнымалылары.
-- Интернетке шығару: `start-public.ps1` серверді қосып, `tailscale funnel --bg 8000` орындайды. Мекенжай тұрақты, тегін, сертификатты Tailscale береді.
-- Сервер компьютерде жұмыс істейді → компьютер қосулы және онлайн болуы керек. Мұны өзгерту үшін `Dockerfile` + `render.yaml` (Render) дайын, бірақ тұрақты дискі үшін ақылы жоспар қажет.
-- Жинау: `build-server.ps1` (jar), `build-apk.ps1` (debug APK).
-
-## 9. Қауіпсіздік
-
-- Құпиясөз — Argon2; токендер — тек хэшімен; әр сұрауда рөл және иелік тексеріледі.
-- `Content-Security-Policy: style-src 'self'` және `nosniff`; API жауаптары `Cache-Control: no-store`.
-- Файл өлшемі (200 МБ) мен түрі шектелген: тек рұқсат етілген кеңейтулер тізімі, MIME кеңейтуге сәйкес тексеріледі; деректерді валидациялау `Input.java` ішінде.
-- Нақты база (`private/`), файлдар (`storage/`), `.env` — `.gitignore`-да, GitHub-қа түспейді.
-- Тіркелу әкімші мақұлдауынсыз жұмыс істемейді.
-
-## 10. Экрандар (веб, 390 px, демо-деректер)
-
-Android-пен салыстыру үшін кіру экраны (Android):
-
-<p><img src="screenshots/android-login.png" width="240" alt="Android: кіру"></p>
-
-### Кіру және тіркелу
-<p>
-<img src="screenshots/web/login.png" width="240" alt="Кіру">
-<img src="screenshots/web/register.png" width="240" alt="Тіркелу">
-</p>
-
-### Студент
-<p>
-<img src="screenshots/web/student-home.png" width="240" alt="Басты бет">
-<img src="screenshots/web/student-materials.png" width="240" alt="Материалдар">
-<img src="screenshots/web/student-tasks.png" width="240" alt="Тапсырмалар">
-</p>
-<p>
-<img src="screenshots/web/student-task-detail.png" width="240" alt="Тапсырма: жауап жіберу">
-<img src="screenshots/web/student-schedule.png" width="240" alt="Күнтізбе">
-<img src="screenshots/web/student-grades.png" width="240" alt="Менің бағаларым">
-</p>
-<p>
-<img src="screenshots/web/student-subjects.png" width="240" alt="Пәндерім">
-<img src="screenshots/web/student-profile.png" width="240" alt="Кабинет">
-</p>
-
-### Оқытушы
-<p>
-<img src="screenshots/web/teacher-home.png" width="240" alt="Басты бет">
-<img src="screenshots/web/teacher-tasks.png" width="240" alt="Тапсырмалар және жауаптар саны">
-<img src="screenshots/web/teacher-task-detail.png" width="240" alt="Студент жұмыстары">
-</p>
-<p>
-<img src="screenshots/web/teacher-editor.png" width="240" alt="Материал қосу">
-<img src="screenshots/web/teacher-grades.png" width="240" alt="Бағалар журналы">
-<img src="screenshots/web/teacher-groups.png" width="240" alt="Топтар">
-</p>
-
-### Әкімші
-<p>
-<img src="screenshots/web/admin-home.png" width="240" alt="Басты бет">
-<img src="screenshots/web/admin-admin.png" width="240" alt="Аккаунттарды басқару">
-<img src="screenshots/web/admin-user-editor.png" width="240" alt="Пайдаланушы">
-</p>
-<p>
-<img src="screenshots/web/admin-subject-editor.png" width="240" alt="Пән">
-<img src="screenshots/web/admin-lesson-editor.png" width="240" alt="Сабақ жоспарлау">
-<img src="screenshots/web/admin-schedule.png" width="240" alt="Кесте">
-</p>
+```text
+UniStudy-Java-XML/
+├── android/                         # Android қолданбасы (Java + XML)
+│   └── app/src/main/
+│       ├── java/kz/unistudy/app/    # MainActivity, Api, Ui, ContentScreens, AcademicScreens, ...
+│       └── res/                     # layout, drawable, values, xml
+├── server/                          # Java сервері (Spring Boot)
+│   └── src/main/
+│       ├── java/kz/unistudy/        # Auth, Academy, FilesApi, Gradebook, Schedule, ...
+│       └── resources/
+│           ├── schema.sql           # дерекқор схемасы
+│           ├── grade-policy.properties
+│           └── static/              # веб-клиент (index.html, app.js, app.css, parity.css)
+├── docs/                            # құжаттама және скриншоттар
+├── start-public.ps1                 # сервер + Tailscale Funnel
+├── run-server.ps1 · build-server.ps1 · build-apk.ps1
+├── Dockerfile · render.yaml         # бұлтқа орналастыру үлгісі
+└── README.md
+```
