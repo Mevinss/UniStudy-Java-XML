@@ -1,0 +1,166 @@
+{
+ "project": {
+  "title": "UniStudy",
+  "subtitle": "Оқу платформасы: студент · оқытушы · әкімші",
+  "chips": [
+   "Android APK",
+   "Веб",
+   "Бір сервер · бір база"
+  ],
+  "gradient": [
+   "#20375C",
+   "#3C598F"
+  ],
+  "accent": "#14B8A6",
+  "ink": "#243B6B"
+ },
+ "base_url": "http://localhost:8001/",
+ "viewport": {
+  "width": 390,
+  "height": 844
+ },
+ "scale": 2,
+ "locale": "kk-KZ",
+ "login": {
+  "user": "input[name=username]",
+  "password": "input[name=password]",
+  "submit": "Enter",
+  "ready": ".nav"
+ },
+ "accounts": {
+  "student": {
+   "user": "demo-student",
+   "password": "DemoStudent123!"
+  },
+  "teacher": {
+   "user": "demo-teacher",
+   "password": "DemoTeacher123!"
+  },
+  "admin": {
+   "user": "demo-admin",
+   "password": "DemoAdmin123!"
+  }
+ },
+ "screens": [
+  {
+   "id": "login"
+  },
+  {
+   "id": "student_home",
+   "role": "student"
+  },
+  {
+   "id": "student_tasks",
+   "role": "student",
+   "steps": [
+    {
+     "eval": "route('tasks')"
+    },
+    {
+     "wait": 900
+    }
+   ]
+  },
+  {
+   "id": "teacher_answers",
+   "role": "teacher",
+   "steps": [
+    {
+     "eval": "route('tasks')"
+    },
+    {
+     "wait": 900
+    },
+    {
+     "role": [
+      "button",
+      "Жауаптарды қарау",
+      "first"
+     ]
+    },
+    {
+     "wait": 900
+    }
+   ]
+  }
+ ],
+ "flows": [
+  {
+   "id": "student",
+   "title": "Студент",
+   "role": "student",
+   "login_caption": "Кіру экраны",
+   "fill_caption": "Логин мен құпиясөз",
+   "frames": [
+    {
+     "caption": "Басты бет",
+     "steps": []
+    },
+    {
+     "caption": "Тапсырмалар",
+     "steps": [
+      {
+       "click": ".nav button >> nth=2"
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "cards": [
+  {
+   "icon": "📱",
+   "title": "Android + Веб",
+   "text": "Бір API, бірдей дизайн: APK мен браузер бір серверге қосылады."
+  },
+  {
+   "icon": "🔐",
+   "title": "Қауіпсіздік",
+   "text": "Argon2, токен хэштері, серверлік құқықтар, CSP тақырыптары."
+  },
+  {
+   "icon": "📊",
+   "title": "Баллдар есебі",
+   "text": "ТК, РК, рейтинг және қорытынды серверде бір формуламен есептеледі."
+  }
+ ],
+ "architecture": {
+  "columns": [
+   [
+    {
+     "title": "Android APK",
+     "sub": "Java + XML · OkHttp"
+    },
+    {
+     "title": "Веб-клиент",
+     "sub": "HTML · CSS · JS"
+    }
+   ],
+   [
+    {
+     "title": "HTTPS",
+     "sub": "Tailscale Funnel",
+     "accent": true
+    }
+   ],
+   [
+    {
+     "title": "Spring Boot API",
+     "sub": "REST /api + static web"
+    }
+   ],
+   [
+    {
+     "title": "SQLite",
+     "sub": "unistudy.db"
+    },
+    {
+     "title": "Файлдар",
+     "sub": "storage/files"
+    }
+   ]
+  ],
+  "legend": "● JSON сұрауы → сервер → база"
+ },
+ "_note": "Demo accounts only (synthetic, published in README). Start the app with the demo DB on port 8001 first."
+}

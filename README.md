@@ -1,5 +1,18 @@
 <p align="center"><img src="docs/assets/hero.svg" alt="UniStudy" width="100%"></p>
 
+<p align="center">
+<img src="https://img.shields.io/badge/Java-17%2B-orange" alt="Java">
+<img src="https://img.shields.io/badge/Spring%20Boot-3.5.8-6DB33F" alt="Spring Boot">
+<img src="https://img.shields.io/badge/Android-Java%20%2B%20XML-3DDC84" alt="Android">
+<img src="https://img.shields.io/badge/SQLite-3-003B57" alt="SQLite">
+<img src="https://img.shields.io/badge/tests-19%20passed-3DDC84" alt="tests">
+<img src="https://img.shields.io/badge/data-synthetic%20demo-4B8BBE" alt="demo data">
+</p>
+
+## Мүмкіндіктер / Features
+
+<p align="center"><img src="docs/assets/cards.svg" alt="Мүмкіндіктер" width="100%"></p>
+
 # UniStudy — Java + XML
 
 Қазақша интерфейсі бар оқу платформасы: Android қолданбасы, Java Spring Boot API және браузерге арналған веб-клиент. Учебный проект с тремя ролями: администратор, преподаватель и студент.
@@ -30,7 +43,7 @@
 
 - **Бір сервер, үш клиент:** APK, браузер (iPhone/ноутбук) және эмулятор бір Spring Boot серверіне және бір SQLite базасына қосылады; веб сол сервердің ішінде беріледі.
 - **Рөлдер:** студент (материал, жауап жіберу, өз бағасы), оқытушы (материал, студент жұмыстары, журнал), әкімші (аккаунттар, топтар, пәндер, кесте).
-- **Баллдар:** ТК = 0.2·дәріс + 0.5·зертхана + 0.3·СРО; Р = (ТК + РК)/2; Рұқсат = (Р1 + Р2)/2; Қорытынды = 0.6·Рұқсат + 0.4·Емтихан (шек 50). НП орташаға кірмейді, 0 кіреді. Толық формулалар мен мысал: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#35-бағалау-баллдар-қалай-есептеледі).
+- **Баллдар:** ТК = 0.2·дәріс + 0.5·зертхана + 0.3·СРО; Р = (ТК + РК)/2; Рұқсат = (Р1 + Р2)/2; Қорытынды = 0.6·Рұқсат + 0.4·Емтихан (шек 50). НП орташаға кірмейді, 0 кіреді. Толық формулалар мен мысал: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#8-бағалау-баллдар-қалай-есептеледі).
 
 ## Құрылымы / Структура
 
@@ -104,6 +117,11 @@ sh gradlew :app:assembleDebug :app:testDebugUnitTest
 4. В веб-клиенте и Android доступны одни и те же данные API. Для переключения ролей выходите из текущего аккаунта. Новая самостоятельная регистрация ожидает одобрения администратора.
 
 Демо не содержит настоящих лекций или вложений. При первом запуске сервер создаёт каталог `storage/files`; новые вложения хранятся там, метаданные — в SQLite.
+
+## Тестілеу және деректер / Тесты и данные
+
+- **Тесттер:** сервер JUnit — 19 тест, 9 жиын, барлығы өтті (`cd server && ./gradlew test`). Нақты есеп: [docs/TESTING.md](docs/TESTING.md).
+- **Деректер:** скриншоттар мен GIF жасанды демо-дерекқордан алынған, нақты студент деректері жарияланбайды. Шығу тегі: [docs/DATA.md](docs/DATA.md).
 
 ## Тексеру / Проверки
 
