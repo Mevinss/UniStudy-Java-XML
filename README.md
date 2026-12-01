@@ -8,6 +8,29 @@
 
 Бұл репозиторийде тек бастапқы код пен жасанды демо бар. Реальная база пользователей, личные данные, учебные оригиналы, пароли, история разработки и готовые APK/JAR не публикуются.
 
+## Скриншоттар / Скриншоты
+
+Веб-нұсқа Android қолданбасымен бірдей дизайнда (демо-деректер, 390 px). Барлық экрандар: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#10-экрандар-веб-390-px-демо-деректер).
+
+<p>
+<img src="docs/screenshots/android-login.png" width="180" alt="Android: кіру">
+<img src="docs/screenshots/web/login.png" width="180" alt="Веб: кіру">
+<img src="docs/screenshots/web/student-home.png" width="180" alt="Студент: басты бет">
+<img src="docs/screenshots/web/teacher-tasks.png" width="180" alt="Оқытушы: жауаптар саны">
+</p>
+<p>
+<img src="docs/screenshots/web/teacher-task-detail.png" width="180" alt="Оқытушы: студент жұмыстары">
+<img src="docs/screenshots/web/student-grades.png" width="180" alt="Студент: бағалар">
+<img src="docs/screenshots/web/teacher-grades.png" width="180" alt="Оқытушы: журнал">
+<img src="docs/screenshots/web/admin-admin.png" width="180" alt="Әкімші: аккаунттар">
+</p>
+
+## Архитектура және бағалау / Архитектура и оценивание
+
+- **Бір сервер, үш клиент:** APK, браузер (iPhone/ноутбук) және эмулятор бір Spring Boot серверіне және бір SQLite базасына қосылады; веб сол сервердің ішінде беріледі.
+- **Рөлдер:** студент (материал, жауап жіберу, өз бағасы), оқытушы (материал, студент жұмыстары, журнал), әкімші (аккаунттар, топтар, пәндер, кесте).
+- **Баллдар:** ТК = 0.2·дәріс + 0.5·зертхана + 0.3·СРО; Р = (ТК + РК)/2; Рұқсат = (Р1 + Р2)/2; Қорытынды = 0.6·Рұқсат + 0.4·Емтихан (шек 50). НП орташаға кірмейді, 0 кіреді. Толық формулалар мен мысал: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#35-бағалау-баллдар-қалай-есептеледі).
+
 ## Құрылымы / Структура
 
 - `android/` — native Android, Java 17 + XML, OkHttp; без WebView и без Kotlin-кода приложения.
