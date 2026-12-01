@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 320" width="1200" height="320" role="img" aria-label="UniStudy">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#20375C"/><stop offset="1" stop-color="#3C598F"/></linearGradient>
+    <linearGradient id="shine" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset=".5" stop-color="#fff" stop-opacity=".16"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>
+    <clipPath id="c"><rect width="1200" height="320" rx="28"/></clipPath>
+  </defs>
+  <style>
+    .t{font-family:'Segoe UI',Roboto,Arial,sans-serif}
+    @keyframes float{0%,100%{transform:translateY(0)}50%{transform:translateY(-12px)}}
+    @keyframes tw{0%,100%{opacity:.25}50%{opacity:1}}
+    @keyframes sweep{from{transform:translateX(-700px)}to{transform:translateX(1300px)}}
+    @keyframes rise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:translateY(0)}}
+    .float{animation:float 4.5s ease-in-out infinite}
+    .tw1{animation:tw 2.4s ease-in-out infinite}.tw2{animation:tw 3.1s ease-in-out .8s infinite}.tw3{animation:tw 2.8s ease-in-out 1.5s infinite}
+    .sweep{animation:sweep 7s linear infinite}
+    .a1{animation:rise .9s ease-out both}.a2{animation:rise .9s ease-out .25s both}.a3{animation:rise .9s ease-out .5s both}
+  </style>
+  <g clip-path="url(#c)">
+    <rect width="1200" height="320" fill="url(#bg)"/>
+    <circle cx="1010" cy="40" r="230" fill="#fff" opacity=".05"/>
+    <circle cx="120" cy="330" r="190" fill="#14B8A6" opacity=".12"/>
+    <rect class="sweep" x="0" y="0" width="260" height="320" fill="url(#shine)" transform="skewX(-18)"/>
+    <g class="t">
+      <text class="a1" x="70" y="132" font-size="84" font-weight="700" fill="#fff" letter-spacing="-1">UniStudy</text>
+      <text class="a2" x="74" y="182" font-size="27" fill="#DDE7FB">Оқу платформасы: студент · оқытушы · әкімші</text>
+      <g class="a3">
+        <rect x="74" y="214" rx="18" ry="18" width="132" height="38" fill="#14B8A6"/><text x="140" y="239" font-size="18" font-weight="600" fill="#fff" text-anchor="middle">Android APK</text>
+        <rect x="218" y="214" rx="18" ry="18" width="108" height="38" fill="#ffffff" fill-opacity=".16"/><text x="272" y="239" font-size="18" font-weight="600" fill="#fff" text-anchor="middle">Веб</text>
+        <rect x="338" y="214" rx="18" ry="18" width="190" height="38" fill="#ffffff" fill-opacity=".16"/><text x="433" y="239" font-size="18" font-weight="600" fill="#fff" text-anchor="middle">Бір сервер · бір база</text>
+      </g>
+    </g>
+    <g transform="translate(800 40) scale(2.3)"><g class="float">
+      <path fill="#6565EA" d="M36,71C29,48 46,15 73,12C95,8 105,21 118,17C140,10 157,29 157,48C157,72 134,83 105,83L54,83C45,83 39,78 36,71Z"/>
+      <path fill="#312E81" d="M40,65C58,59 124,58 145,66C161,72 122,81 92,81C64,81 25,74 40,65Z"/>
+      <path fill="#B5ADFF" d="M49,40C68,32 81,37 92,46C102,37 120,33 137,40L140,67C121,61 106,63 92,72C80,63 62,61 46,67Z"/>
+      <path fill="#F2EFFF" d="M51,36C68,30 80,35 91,43L91,68C78,60 65,58 48,63Z"/>
+      <path fill="#D6FAE9" d="M92,43C104,34 120,30 135,36L139,63C120,58 104,60 92,68Z"/>
+      <path fill="none" stroke="#8C81E2" stroke-width="1.6" stroke-linecap="round" d="M56,43Q69,39 82,47M55,49Q68,45 82,53M54,55Q67,51 81,59"/>
+      <path fill="none" stroke="#479D80" stroke-width="1.6" stroke-linecap="round" d="M101,48Q114,41 128,43M101,54Q114,47 129,49M101,60Q114,54 130,55"/>
+      <path fill="#FFCF84" d="M111,32L133,10L138,15L116,37L108,40Z"/>
+      <path fill="#FFDCE0" d="M133,10L136,7Q138,5 140,7L143,10Q145,12 143,14L140,17Z"/>
+      <path class="tw1" fill="#D6FAE9" d="M45,13L47,19L53,21L47,23L45,29L43,23L37,21L43,19Z"/>
+      <path class="tw2" fill="#D6FAE9" d="M151,26L152.5,30.5L157,32L152.5,33.5L151,38L149.5,33.5L145,32L149.5,30.5Z"/>
+      <circle class="tw3" cx="64" cy="15" r="2" fill="#FCDCB0"/><circle class="tw1" cx="30" cy="48" r="2" fill="#FCDCB0"/>
+    </g></g>
+  </g>
+</svg>

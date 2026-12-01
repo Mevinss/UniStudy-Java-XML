@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/assets/hero.svg" alt="UniStudy" width="100%"></p>
+
 # UniStudy — Java + XML
 
 Қазақша интерфейсі бар оқу платформасы: Android қолданбасы, Java Spring Boot API және браузерге арналған веб-клиент. Учебный проект с тремя ролями: администратор, преподаватель и студент.
@@ -8,24 +10,23 @@
 
 Бұл репозиторийде тек бастапқы код пен жасанды демо бар. Реальная база пользователей, личные данные, учебные оригиналы, пароли, история разработки и готовые APK/JAR не публикуются.
 
-## Скриншоттар / Скриншоты
+## Демо (анимация) / Демо
 
-Веб-нұсқа Android қолданбасымен бірдей дизайнда (демо-деректер, 390 px). Барлық экрандар: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#10-экрандар-веб-390-px-демо-деректер).
+Әр рөлдің жолы — қысқа анимация. Әр экранның түсіндірмесі: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#10-қолданбаны-экран-бойынша-шолу).
 
-<p>
-<img src="docs/screenshots/android-login.png" width="180" alt="Android: кіру">
-<img src="docs/screenshots/web/login.png" width="180" alt="Веб: кіру">
-<img src="docs/screenshots/web/student-home.png" width="180" alt="Студент: басты бет">
-<img src="docs/screenshots/web/teacher-tasks.png" width="180" alt="Оқытушы: жауаптар саны">
-</p>
-<p>
-<img src="docs/screenshots/web/teacher-task-detail.png" width="180" alt="Оқытушы: студент жұмыстары">
-<img src="docs/screenshots/web/student-grades.png" width="180" alt="Студент: бағалар">
-<img src="docs/screenshots/web/teacher-grades.png" width="180" alt="Оқытушы: журнал">
-<img src="docs/screenshots/web/admin-admin.png" width="180" alt="Әкімші: аккаунттар">
-</p>
+<table align="center">
+<tr>
+<td align="center"><b>Студент</b><br><img src="docs/assets/flows/student.gif" width="250" alt="Студент"></td>
+<td align="center"><b>Оқытушы</b><br><img src="docs/assets/flows/teacher.gif" width="250" alt="Оқытушы"></td>
+<td align="center"><b>Әкімші</b><br><img src="docs/assets/flows/admin.gif" width="250" alt="Әкімші"></td>
+</tr>
+</table>
 
-## Архитектура және бағалау / Архитектура и оценивание
+## Архитектура
+
+<p align="center"><img src="docs/assets/architecture.svg" alt="UniStudy архитектурасы" width="100%"></p>
+
+## Негізгі ережелер / Ключевые правила
 
 - **Бір сервер, үш клиент:** APK, браузер (iPhone/ноутбук) және эмулятор бір Spring Boot серверіне және бір SQLite базасына қосылады; веб сол сервердің ішінде беріледі.
 - **Рөлдер:** студент (материал, жауап жіберу, өз бағасы), оқытушы (материал, студент жұмыстары, журнал), әкімші (аккаунттар, топтар, пәндер, кесте).
